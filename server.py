@@ -2694,7 +2694,7 @@ async def option_history_loop(app):
 # Weights are a judgement in the owner's order of importance, not a fitted or
 # tested model: walls, fills and whales have no past data to test on. SPX and
 # NDX readings are saved so that it can be tested later.
-BRAIN_W = {"trend": 35, "options": 25, "walls": 15, "fills": 15, "whales": 10}
+BRAIN_W = {"trend": 40, "options": 40, "walls": 10, "fills": 5, "whales": 5}
 BRAIN_FRESH_DAYS = 10     # a downtrend start counts this long
 BRAIN_FILE = STATE_DIR / "brain.json"
 BRAIN_KEEP_DAYS = 365
@@ -2827,6 +2827,12 @@ def _brain_whales(coin):
 def _brain_pts(k, v):
     """Points from the saved (2-decimal) value, so the history adds up exactly."""
     return None if v is None else round(round(v, 2) * BRAIN_W[k])
+
+
+# Saved readings are recounted with today's weights, so old and new compare.
+for _rows in BRAIN.values():
+    for _r in _rows:
+        _r[1] = sum(_brain_pts(k, v) or 0 for k, v in zip(BRAIN_W, _r[2:7]))
 
 
 async def compute_brain(session, coin):
