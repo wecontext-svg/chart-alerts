@@ -2980,8 +2980,8 @@ async def _brain_bounce(session, coin):
     if s is None:
         return None, "not enough 4h candles yet"
     top = max(c["h"] for c in cs[-10:])
-    say = ("sharp drop: the next 24 hours were usually better than normal" if s >= 1
-           else "some drop, a small plus for the next 24 hours" if s >= 0.4
+    say = ("sharp drop: the next 24 hours were slightly better than normal on average, which can be luck" if s >= 1
+           else "some drop, no clear effect on the next 24 hours" if s >= 0.4
            else "stretched up or drifting: no bounce to expect" if s <= -1 else "nothing special")
     return _clip(s / 2), (f"{say} · last 4h close {(cs[-1]['c'] / top - 1) * 100:+.1f}% from the high of the "
                           f"last 10 candles · strength {s:+.1f}, high from +1")
