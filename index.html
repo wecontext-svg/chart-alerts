@@ -86,6 +86,7 @@
   .brbar{grid-column:1/-1;position:relative;height:4px;border-radius:2px;background:var(--border);}
   .brbar i{position:absolute;top:0;bottom:0;border-radius:2px;}
   .brodds{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);padding:9px 11px;margin:0 0 10px;}
+  .brodds details{grid-column:1/-1;}.brwhy{display:grid!important;grid-template-columns:auto 1fr;gap:4px 12px;padding-top:7px;}.brwhy b{font-size:12px!important;font-weight:500;}.brwhy i{font-style:normal;text-align:right;}
   .brodds span{grid-column:1/-1;}.brodds div b{font-size:18px;color:var(--text);}
   .brtabs{display:flex;gap:4px;margin-bottom:10px;}
   .brtabs button{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);color:var(--muted);font:inherit;font-weight:600;padding:7px 4px;cursor:pointer;}
@@ -93,9 +94,27 @@
   .brtabs button.on{color:#fff;background:#26334d;border-color:#3b4d72;}
   #brPop [data-tab]{display:none;}#brPop [data-tab].on{display:block;}
   #brChart{position:relative;touch-action:pan-y;cursor:crosshair;}#brChart svg{display:block;width:100%;}
-  #brRead{min-height:52px;line-height:1.45;}
-  .brch{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;padding:7px 0;border-top:1px solid var(--border);}
-  .brch span{grid-column:1/-1;color:var(--muted);font-size:11.5px;}
+  #brPop.wide{width:min(1000px,calc(100vw - 16px));}
+  .brcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:11px 12px;margin:10px 0;}
+  .brcard h4{margin:0;font-size:13px;font-weight:600;}
+  .brnav{display:flex;align-items:center;gap:8px;}.brnav h4{flex:1;}
+  .brnav button{background:none;border:1px solid var(--border2);border-radius:var(--rs);color:var(--text);font:inherit;padding:5px 12px;cursor:pointer;}.brnav button:disabled{opacity:.35;}
+  .brfull{display:grid;grid-template-columns:auto auto 1fr;gap:6px 12px;margin-top:9px;font-size:12px;}
+  .brfull>b{font-weight:600;white-space:nowrap;}.brfull>i{font-style:normal;text-align:right;white-space:nowrap;}.brfull>span{color:var(--muted);line-height:1.4;}
+  .brafter{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px;}
+  .brafter div{background:#0d1119;border-radius:var(--rs);padding:6px 4px;text-align:center;font-size:11px;color:var(--muted);}.brafter b{display:block;font-size:13px;color:var(--text);margin-top:2px;}
+  .brpt{display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--border);}.brpt span{flex:1;font-weight:600;}
+  .brpt button{width:40px;flex:none;padding:0;height:36px;background:none;border:1px solid var(--border2);border-radius:var(--rs);color:var(--text);font-size:18px;cursor:pointer;}
+  #brPts .brpt input{width:62px;flex:none;text-align:center;margin:0;padding:7px 2px;appearance:textfield;-moz-appearance:textfield;}#brPts input::-webkit-inner-spin-button{display:none;}#brPtSum{padding:10px 0;line-height:1.45;}#brPtSave:not(:disabled){background:#2962ff;border-color:#2962ff;color:#fff;}#brPts .add:disabled{opacity:.4;cursor:default;}
+  .brscroll{overflow:auto;max-height:46vh;border:1px solid var(--border);border-radius:var(--rs);}
+  .brtab{border-collapse:separate;border-spacing:0;width:100%;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums;}
+  .brtab th,.brtab td{padding:7px 9px;text-align:right;border-bottom:1px solid var(--border);}
+  .brtab th{position:sticky;top:0;background:#151b28;color:var(--muted);font-weight:600;z-index:1;}
+  .brtab th:first-child,.brtab td:first-child{position:sticky;left:0;text-align:left;background:#121824;z-index:2;}
+  .brtab tbody tr{cursor:pointer;}.brtab tbody tr:hover td{background:#1a2233;}.brtab tr.sel td{background:#1f2d49!important;}
+  .brrowh{display:flex;align-items:center;gap:8px;margin:14px 0 7px;}.brrowh b{flex:1;}.brrowh .brtabs{margin:0;}.brrowh .brtabs button{white-space:nowrap;padding:5px 10px;font-size:12px;}
+  .brs{padding:10px 0;border-top:1px solid var(--border);}.brs p{margin:4px 0 0;font-size:12.5px;line-height:1.45;color:var(--text);}
+  .brver{float:right;font-size:11.5px;font-weight:600;color:var(--muted);}
   #brPop details{border-top:1px solid var(--border);padding:8px 0 0;}#brPop summary{cursor:pointer;font-weight:600;color:var(--text);}
   #brPop details p{margin:7px 0 0;}
   #liveBadge{position:absolute;left:8px;bottom:calc(var(--bb) + 34px);z-index:15;display:inline-flex;align-items:center;gap:5px;
@@ -336,25 +355,32 @@
 <div id="brain" role="button" tabindex="0" aria-label="Brain: combined reading"></div>
 <div class="pop" id="brPop">
   <div class="ph"><b>🧠 Brain</b><span class="mut" style="margin-left:auto">Trend on</span><div class="brtabs" id="brTf" style="margin:0" role="group" aria-label="Trend timeframe"><button data-f="4h">4h</button><button data-f="1h">1h</button></div><span class="cx" data-close="brPop">✕</span></div>
-  <div class="brtabs" role="tablist"><button data-t="now" role="tab" class="on">Now</button><button data-t="hist" role="tab">History</button><button data-t="al" role="tab">🔔 Alerts</button></div>
+  <div class="brtabs" role="tablist"><button data-t="now" role="tab" class="on">Now</button><button data-t="hist" role="tab">History</button><button data-t="al" role="tab">🔔 Alerts</button><button data-t="pts" role="tab">Points</button></div>
   <div data-tab="now" class="on">
     <div id="brBody" class="mut">loading…</div>
     <details class="mut"><summary>How each tool counts</summary>
       <p><b>The number</b> goes from −100 to +100. +100 = everything favours buying here, −100 = everything is against it. From +40 in a fresh downtrend it says Buy zone.</p>
-      <p><b>Trend vs EMA, up to 40.</b> Follows your method: a new downtrend on 4h or 1h, whichever you pick at the top, adds 24, and 40 once price is a full average day's range below where it started. After 10 days it adds 8. No downtrend adds 0.</p>
-      <p><b>Option levels, up to ±40.</b> Daily walls count most (half), then weekly (a third), then monthly (a sixth). Close to a put wall adds points, close to a call wall takes them away. A put wall that price has fallen through stops helping, but does not count against buying. Max pain pulls a little. "Close" means within an average day's range. On NDX, QQQ walls count for half. Below the gamma flip you see a warning, because falls can speed up there.</p>
-      <p><b>Order-book walls, up to ±10.</b> Compares orders waiting to buy and to sell within 1% of price, smoothed over about 2 minutes.</p>
-      <p><b>Fills, up to ±5.</b> Compares aggressive buying and selling in the last 4 hours.</p>
-      <p><b>Whales, up to ±5.</b> Compares big buys and sells in the last 24 hours. Needs at least 3.</p>
-      <p><b>The chance to get back up</b> (SPX and NDX) is separate from the number. It uses the standard formula for reaching a price, with the volatility that options are priced at. Checked on about 1,700 market days since 2013: when it said about 60%, price got there 71% of the time within 30 days, and when it said about 80%, 82%. The 90-day chances turned out a bit too low. A crash can still break it.</p>
-      <p>A tool with no data counts as 0. How the tools are weighed is a judgement and has not been tested on past trades yet.</p></details>
+      <p><b>Trend vs EMA, up to <b data-w="trend" data-x="1"></b>.</b> Follows your method: a new downtrend on 4h or 1h, whichever you pick at the top, adds <b data-w="trend" data-x="0.6"></b>, and <b data-w="trend" data-x="1"></b> once price is a full average day's range below where it started. After 10 days it adds <b data-w="trend" data-x="0.2"></b>. No downtrend adds 0.</p>
+      <p><b>Option levels, up to ±<b data-w="options" data-x="1"></b>.</b> Daily walls count most (half), then weekly (a third), then monthly (a sixth). Close to a put wall adds points, close to a call wall takes them away. A put wall that price has fallen through stops helping, but does not count against buying. Max pain pulls a little. "Close" means within an average day's range. On NDX, QQQ walls count for half. Below the gamma flip you see a warning, because falls can speed up there.</p>
+      <p><b>Order-book walls, up to ±<b data-w="walls" data-x="1"></b>.</b> Compares orders waiting to buy and to sell within 1% of price, smoothed over about 2 minutes.</p>
+      <p><b>Fills, up to ±<b data-w="fills" data-x="1"></b>.</b> Compares aggressive buying and selling in the last 4 hours.</p>
+      <p><b>Whales, up to ±<b data-w="whales" data-x="1"></b>.</b> Compares big buys and sells in the last 24 hours. Needs at least 3.</p>
+      <p><b>Price action, up to ±<b data-w="action" data-x="1"></b>.</b> Counts how often Trend vs EMA turned up or down in the past 4 hours on 5m and on 1h, and how long each trend lasted. More downtrend than uptrend adds points, like your method. It starts at 0 points, on trial: History, What works, judges it, so you can decide later if it earns points.</p>
+      <p><b>The chance to get back up</b> (SPX and NDX) is separate from the number. It uses the standard formula for reaching a price, with the volatility that options are priced at and the market's long-run rise of 4.6% a year. Checked on 2,800 market days since 2013: when it said about 50%, price got there 58% of the time within 30 days; about 65%, 67%; about 80%, 80%. The 90-day chances turned out too low. A crash can still break it.</p>
+      <p><b>What moves the chance.</b> On past data, the 4h signal and options did not move it in a reliable way, and walls, fills and whales have no past data. So every tool starts at 0. The app compares its saved readings with what price did in the next 24 hours, and lets a tool count only after 60 days and when luck is unlikely. This can take many months, and some tools may never count.</p>
+      <p>A tool with no data counts as 0. You choose how much each tool counts under Points. That is a judgement, not a tested setting.</p></details>
     <button class="add" id="brHide" style="width:100%;margin-top:10px">Hide number from chart</button>
   </div>
   <div data-tab="hist">
-    <div class="brtabs" id="brRange"><button data-d="1" class="on">24 hours</button><button data-d="7">7 days</button><button data-d="30">30 days</button><button data-d="365">Year</button></div>
-    <div id="brRead" class="mut"></div>
-    <div id="brChart"></div>
-    <div id="brChanges"></div>
+    <div class="brtabs" id="brView"><button data-v="time" class="on">Every moment</button><button data-v="score">What works</button></div>
+    <div id="brTime">
+      <div class="brtabs" id="brRange"><button data-d="1" class="on">24 hours</button><button data-d="7">7 days</button><button data-d="30">30 days</button><button data-d="365">Year</button></div>
+      <div id="brMsg" class="mut"></div>
+      <div id="brChart"></div>
+      <div id="brMoment"></div>
+      <div id="brList"></div>
+    </div>
+    <div id="brScore" style="display:none"></div>
   </div>
   <div data-tab="al">
     <label>Telegram alert when the number with the <b id="brAlTf">4h</b> trend</label>
@@ -363,6 +389,10 @@
     <button class="add" id="brAdd">🔔 Add</button></div>
     <div id="brAlerts"></div>
     <div class="mut" style="margin-top:8px">Checked every 30 seconds, day and night. You get one message, and it can alert again after the number moves back by 5. An alert keeps the trend (4h or 1h) it was made with.</div>
+  </div>
+  <div data-tab="pts">
+    <div class="mut">How much each tool may add to the number. More points = more say. Together they must be 100.</div>
+    <div id="brPts"></div>
   </div>
 </div>
 
@@ -1023,7 +1053,8 @@ async function armWalls(min,agg){
 
 /* ---- 🧠 brain: trend + options + walls + fills + whales in one number ---- */
 let brainOn=localStorage.hl_brain!=="0",brain=null,brainHist=[],brainAt=0,brainHistAt=0,brTf=localStorage.hl_brain_tf==="1h"?"1h":"4h";
-const BRN={trend:"Trend vs EMA",options:"Option levels",walls:"Order-book walls",fills:"Fills",whales:"Whales"};
+const BRN={trend:"Trend vs EMA",options:"Option levels",walls:"Order-book walls",fills:"Fills",whales:"Whales",action:"Price action (past 4h)"};
+const BRK=Object.keys(BRN);
 const brCol=v=>v>=15?"#26a69a":v<=-15?"#ef5350":"#aab4c4",sgn=v=>(v>0?"+":v<0?"−":"")+Math.abs(v);
 const brIsOpen=()=>document.getElementById("brPop").classList.contains("on");
 async function brainTick(){
@@ -1039,10 +1070,12 @@ function brainReset(){brain=null;brainHist=[];brainAt=brainHistAt=0;placeBrain()
 function brainDraw(){
   const e=document.getElementById("brain"),b=document.getElementById("brBody");
   if(!brain){b.textContent="loading…";return;}
+  brain.parts.forEach(p=>document.querySelectorAll(`#brPop [data-w="${p.k}"]`).forEach(q=>q.textContent=Math.round(p.max*q.dataset.x)));
+  if(brTab==="pts")brPtsSum();
   const col=brCol(brain.score);e.style.setProperty("--bc",col);e.textContent=`🧠 ${sgn(brain.score)}${isPhone()?"":" "+brain.label}${brain.tf==="1h"?" · 1h":""}`;
   b.innerHTML=`<div style="display:flex;align-items:baseline;gap:8px;margin:2px 0 8px"><b style="font-size:26px;color:${col}">${sgn(brain.score)}</b><b style="font-size:15px;color:${col}">${escH(brain.label)}</b><span>${escH(nameOf(brain.coin))}</span></div>${brThen()}${brOdds()}`+
-    brain.parts.map(p=>{const w=Math.abs(p.pts)/p.max*50,cc=p.v==null||!p.pts?"var(--muted)":p.pts>0?"#26a69a":"#ef5350";
-      return`<div class="brrow"><b style="color:var(--text)">${BRN[p.k]}${p.k==="trend"?` (${brain.tf})`:""}</b><b style="color:${cc}">${p.v==null?"no data":`${sgn(p.pts)} of ${p.k==="trend"?"":"±"}${p.max}`}</b><div class="brbar"><i style="width:${w}%;left:${p.pts<0?50-w:50}%;background:${cc}"></i></div><span>${escH(p.txt)}</span></div>`;}).join("");
+    brain.parts.map(p=>{const w=p.max?Math.abs(p.pts)/p.max*50:0,cc=p.v==null||!p.pts?"var(--muted)":p.pts>0?"#26a69a":"#ef5350";
+      return`<div class="brrow"><b style="color:var(--text)">${BRN[p.k]}${p.k==="trend"?` (${brain.tf})`:""}</b><b style="color:${cc}">${p.v==null?"no data":!p.max?"0 points":`${sgn(p.pts)} of ${p.k==="trend"?"":"±"}${p.max}`}</b><div class="brbar"><i style="width:${w}%;left:${p.pts<0?50-w:50}%;background:${cc}"></i></div><span>${escH(p.txt)}</span></div>`;}).join("");
 }
 /* the tag sits just above the live price, against the price axis */
 function placeBrain(){
@@ -1065,42 +1098,141 @@ function setBrain(on){brainOn=on;try{localStorage.hl_brain=on?"1":"0";}catch(e){
 function brBtn(){document.getElementById("brToggle").textContent=brainOn?"🧠 Hide Brain":"🧠 Show Brain";}
 function brTfDraw(){document.querySelectorAll("#brTf button").forEach(b=>{b.classList.toggle("on",b.dataset.f===brTf);b.setAttribute("aria-pressed",b.dataset.f===brTf);});document.getElementById("brAlTf").textContent=brTf;}
 function setBrTf(f){if(f===brTf)return;brTf=f;try{localStorage.hl_brain_tf=f;}catch(e){}brTfDraw();brainReset();drawOverlay();}
-function openBrain(){if(openOnly("brPop")){brainDraw();brAlerts();if(brTab==="hist")brHistory();if(!brain||Date.now()-brainAt>10000)brainTick();}}
+function openBrain(){if(openOnly("brPop")){brainDraw();brAlerts();if(brTab==="hist")brHistory();if(brTab==="pts")brPoints();if(!brain||Date.now()-brainAt>10000)brainTick();}}
 /* chance of getting back to the high before the drop; not part of the number */
 function brOdds(){
-  const o=brain.odds;if(!o)return"";const pc=p=>Math.max(5,Math.min(95,5*Math.round(p*20))),lbl=o.drop?"the high before this drop":"the 10-day high",
+  const o=brain.odds;if(!o)return"";const pc=p=>Math.max(5,Math.min(95,Math.round(p*100))),lbl=o.drop?"the high before this drop":"the 10-day high",
     low=`1 in 5 chance of a fall to ${fp(o.low)} (−${((1-o.low/brain.px)*100).toFixed(1)}%) within 30 days`;
   if(o.p30==null)return`<div class="brodds"><span>Price is at ${lbl}. ${low}.</span></div>`;
-  return`<div class="brodds"><span>Chance to get back to <b style="color:var(--text)">${fp(o.target)}</b>, ${lbl}</span><div><b>${pc(o.p30)}%</b> within 30 days</div><div><b>${pc(o.p90)}%</b> within 90 days</div><span>${low}.</span></div>`;
+  return`<div class="brodds"><span>Chance to get back to <b style="color:var(--text)">${fp(o.target)}</b>, ${lbl}</span><div><b>${pc(o.p30)}%</b> within 30 days</div><div><b>${pc(o.p90)}%</b> within 90 days</div><span>${low}.</span>${brWhy(o)}</div>`;
+}
+/* what moves the chance: only effects that were measured, 0 until then */
+let brWhyOpen=false;
+function brWhy(o){
+  const r1=v=>sgn(Math.round(v*10)/10),nm={trend:`${brain.tf} signal`,options:"Options",walls:"Walls",fills:"Fills",whales:"Whales",action5m:"Price action 5m",action1h:"Price action 1h"};
+  const on=o.tools.filter(t=>t.on).length,st=t=>t.on?`${r1(t.pts)} points`:t.days<o.need?`0, collecting (${t.days} of ${o.need} days)`:"0, no clear effect so far";
+  return`<details id="brWhy" ${brWhyOpen?"open":""}><summary>What moves this chance: ${on} of ${o.tools.length} tools so far</summary><div class="brwhy"><b>Long-run rise</b><i>${r1(o.rise)} points</i>${o.tools.map(t=>`<b>${nm[t.k]}</b><i>${st(t)}</i>`).join("")}</div></details>`;
+}
+/* the owner's own points per tool; the server keeps them, so alerts and every device use the same */
+let brPt=null,brPtSaved=null,brPtDef=null;
+async function brPoints(){
+  const box=document.getElementById("brPts");
+  try{
+    const d=await(await fetch("/api/brainpoints")).json(),edited=brPt&&BRK.some(k=>brPt[k]!==brPtSaved[k]);
+    brPtSaved=d.points;brPtDef=d.default;if(!edited)brPt={...d.points};
+  }catch(e){if(!brPt){box.innerHTML='<div class="mut" style="padding-top:8px">Couldn\'t reach the server. Open this tab again to retry.</div>';return;}}
+  box.innerHTML=BRK.map(k=>`<div class="brpt"><span>${BRN[k]}</span><button data-k="${k}" data-by="-5" aria-label="${BRN[k]}: 5 less">−</button><input type="number" inputmode="numeric" min="0" max="100" data-k="${k}" aria-label="${BRN[k]} points"><button data-k="${k}" data-by="5" aria-label="${BRN[k]}: 5 more">+</button></div>`).join("")+
+    `<div id="brPtSum" role="status"></div><button class="add" id="brPtSave" style="width:100%">Save points</button><button class="add" id="brPtDef" style="width:100%;margin-top:8px">Back to starting points</button>
+    <div class="mut" style="margin-top:8px">Your points are used for the number, the strip on the chart, the history, What works and the Telegram alerts, on all your devices. Alerts keep the number you set. The chance in % doesn't use points.</div>`;
+  box.querySelectorAll("button[data-k]").forEach(b=>b.onclick=()=>{const k=b.dataset.k;brPt[k]=Math.max(0,Math.min(100,brPt[k]+ +b.dataset.by));brPtsSum(true);});
+  box.querySelectorAll("input").forEach(i=>{i.oninput=()=>{brPt[i.dataset.k]=Math.max(0,Math.min(100,Math.round(+i.value)||0));brPtsSum();};i.onblur=()=>brPtsSum(true);});
+  document.getElementById("brPtSave").onclick=()=>brPtsSave(brPt);
+  document.getElementById("brPtDef").onclick=()=>brPtsSave(brPtDef);
+  brPtsSum(true);
+}
+function brPtsSum(fill){
+  const e=document.getElementById("brPtSum");if(!e||!brPt)return;
+  if(fill)document.querySelectorAll("#brPts input").forEach(i=>i.value=brPt[i.dataset.k]);
+  const sum=BRK.reduce((a,k)=>a+brPt[k],0),same=BRK.every(k=>brPt[k]===brPtSaved[k]),ok=sum===100;
+  const now=brain&&brain.coin===coin?brain.parts.reduce((a,p)=>a+Math.round((p.v||0)*brPt[p.k]),0):null;
+  e.innerHTML=`<b style="color:${ok?"#26a69a":"#ef5350"}">Total ${sum} of 100</b> `+(sum<100?`Give out ${100-sum} more.`:sum>100?`Take away ${sum-100}.`:same?"These points are in use.":now==null?"Ready to save.":`${escH(nameOf(coin))} would now show about <b style="color:${brCol(now)}">${sgn(now)}</b> instead of ${sgn(brain.score)}.`);
+  document.getElementById("brPtSave").disabled=!ok||same;
+  document.getElementById("brPtDef").disabled=BRK.every(k=>brPtDef[k]===brPtSaved[k]&&brPt[k]===brPtDef[k]);
+}
+async function brPtsSave(p){
+  const old={...brPtSaved};
+  try{
+    const d=await(await fetch("/api/brainpoints",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({points:p})})).json();
+    if(d.error){toast(d.error);return;}
+    brPtSaved=d.points;brPt={...d.points};brainReset();if(brTab==="pts")brPoints();
+    if(BRK.some(k=>old[k]!==d.points[k]))toast("Points saved","Undo",()=>brPtsSave(old));
+  }catch(e){toast("Couldn't reach the server. Your points were not saved.");}
 }
 /* where the number was an hour and a day ago */
 function brThen(){
   const out=[[3600,"1 hour ago"],[86400,"24 hours ago"]].map(([s,n])=>{const t=brain.t-s,r=brainHist.reduce((a,x)=>!a||Math.abs(x[0]-t)<Math.abs(a[0]-t)?x:a,null);return r&&Math.abs(r[0]-t)<=1200?`${n}: <b style="color:var(--text)">${sgn(r[1])}</b>`:"";}).filter(Boolean);
   return out.length?`<div style="margin:-4px 0 8px">${out.join(" · ")}</div>`:"";
 }
-let brTab="now",brDays=1,brRows=[];
+let brTab="now",brDays=1,brRows=[],brView="time",brSel=null,brStep="hour",brMore=60,brHours=24;
+const brWide=()=>document.getElementById("brPop").classList.toggle("wide",brTab==="hist");
 function brShow(t){
-  brTab=t;document.querySelectorAll("#brPop [data-tab]").forEach(e=>e.classList.toggle("on",e.dataset.tab===t));
+  brTab=t;brWide();document.querySelectorAll("#brPop [data-tab]").forEach(e=>e.classList.toggle("on",e.dataset.tab===t));
   document.querySelectorAll("#brPop [data-t]").forEach(e=>{e.classList.toggle("on",e.dataset.t===t);e.setAttribute("aria-selected",e.dataset.t===t);});
   if(t==="hist")brHistory();
+  if(t==="pts")brPoints();
 }
 const brTime=t=>new Date(t*1000).toLocaleString("en-GB",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 async function brHistory(){
-  const c=coin,n=brDays,f=brTf,ch=document.getElementById("brChart"),ls=document.getElementById("brChanges"),rd=document.getElementById("brRead");
+  document.querySelectorAll("#brView button").forEach(q=>q.classList.toggle("on",q.dataset.v===brView));
+  document.getElementById("brTime").style.display=brView==="time"?"":"none";document.getElementById("brScore").style.display=brView==="score"?"":"none";
+  if(brView==="score")return brScore();
+  const c=coin,n=brDays,f=brTf,msg=document.getElementById("brMsg"),box=["brChart","brMoment","brList"].map(i=>document.getElementById(i));
   let d;try{d=await(await fetch(`/api/brainhistory?coin=${encodeURIComponent(c)}&days=${n}&tf=${f}`)).json();}catch(e){}
   if(c!==coin||n!==brDays||f!==brTf)return;
-  ch.innerHTML=ls.innerHTML=rd.textContent="";brRows=[];
-  if(!d||!d.rows){rd.textContent="Couldn't load the history. Tap the tab again to retry.";return;}
-  if(d.rows.length<2){rd.textContent=["xyz:SP500","xyz:XYZ100"].includes(c)||d.since?`The history with the ${f} trend has just started. A reading is saved every 5 minutes, so look again in a few minutes.`:`History is saved for SPX and NDX, and for any market where you set a Brain alert. ${nameOf(c)} has none yet.`;return;}
-  brRows=d.rows;
-  if(brain&&brain.coin===c&&brain.tf===f&&brain.t>brRows.at(-1)[0])brRows.push([brain.t,brain.score,brain.px,brain.parts.map(p=>p.v==null?null:p.pts)]);
-  brChart();brChanges(d.since);
+  box.forEach(e=>e.innerHTML="");msg.textContent="";brRows=[];brMore=60;
+  if(!d||!d.rows){msg.textContent="Couldn't load the history. Tap the tab again to retry.";return;}
+  if(d.rows.length<2){msg.textContent=brNone(c,f,d.since);return;}
+  brRows=d.rows;brChart();brPick(brRows.find(r=>r[0]===brSel)||brRows.at(-1),true);brList();
+  msg.innerHTML=`Saved since ${brTime(d.since)}, every 5 minutes. Tap the graph or a row to see that moment in full.`;
+}
+const brNone=(c,f,since)=>["xyz:SP500","xyz:XYZ100"].includes(c)||since?`The history with the ${f} trend has just started. A reading is saved every 5 minutes, so look again in a few minutes.`:`History is saved for SPX and NDX, and for any market where you set a Brain alert. ${nameOf(c)} has none yet.`;
+const pcv=v=>v==null?"":`${v>0?"+":v<0?"−":""}${Math.abs(v).toFixed(2)}%`,upc=v=>!v?"":v>0?"up":"dn";
+/* one saved moment, with everything that is known about it */
+async function brPick(r,quiet){
+  brSel=r[0];const c=coin,f=brTf,box=document.getElementById("brMoment");brMark();
+  document.querySelectorAll("#brList tr[data-t]").forEach(e=>e.classList.toggle("sel",+e.dataset.t===brSel));
+  let d;try{d=await(await fetch(`/api/brainmoment?coin=${encodeURIComponent(c)}&tf=${f}&t=${r[0]}`)).json();}catch(e){}
+  if(brSel!==r[0]||c!==coin||f!==brTf)return;
+  if(!d||d.error){box.innerHTML=`<div class="brcard mut">Couldn't load this moment.</div>`;return;}
+  const i=brRows.findIndex(q=>q[0]===r[0]),o=d.odds,nm={1:"1 hour",4:"4 hours",24:"1 day",72:"3 days",168:"7 days"},noWhy=d.parts.every(p=>!p.txt);
+  box.innerHTML=`<div class="brcard"><div class="brnav"><button data-g="-1" aria-label="Earlier" ${i<1?"disabled":""}>◀</button><h4>${brTime(d.t)}</h4><button data-g="1" aria-label="Later" ${i>=brRows.length-1?"disabled":""}>▶</button></div>
+    <div style="display:flex;align-items:baseline;gap:8px;margin-top:8px"><b style="font-size:24px;color:${brCol(d.score)}">${sgn(d.score)}</b><b style="color:${brCol(d.score)}">${escH(d.label)}</b><span class="mut">price ${fp(d.px)}</span></div>
+    <div class="brfull">${d.parts.map((p,k)=>`<b>${BRS[k]||BRA}</b><i class="${upc(p.pts)}">${p.pts==null?"no data":!p.max?"0 points":`${sgn(p.pts)} of ${p.max}`}</i><span>${escH(p.txt||"")}</span>`).join("")}
+    ${o?`<b>Chance</b><i>${Math.max(5,Math.min(95,Math.round(o.p30*100)))}%</i><span>to reach ${fp(o.target)} within 30 days. ${o.hit_days!=null?`Reached after ${o.hit_days<2?Math.max(1,Math.round(o.hit_days*24))+" h":Math.round(o.hit_days)+" days"}.`:o.days>=30?"Not reached.":`Not reached yet (day ${Math.floor(o.days)+1} of 30).`}</span>`:""}</div>
+    ${noWhy?`<div class="mut" style="margin-top:7px">The reasons and the chance are saved only from the day this version was installed.</div>`:""}
+    <div class="lvh" style="padding-bottom:0">What price did after</div>
+    <div class="brafter">${d.after.map(([h,v,wait])=>`<div>${nm[h]}<b class="${upc(v)}">${v==null?(wait?"to come":"not saved"):pcv(v)}</b></div>`).join("")}</div>
+    ${d.best!=null?`<div class="mut" style="margin-top:7px">In the 7 days after${d.after[4][2]?" (so far)":""}: highest <b class="${upc(d.best)}">${pcv(d.best)||"0%"}</b>, lowest <b class="${upc(d.worst)}">${pcv(d.worst)||"0%"}</b></div>`:""}</div>`;
+  box.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const q=brRows[i+ +b.dataset.g];if(q)brPick(q);});
+}
+/* the table: one row per moment */
+function brList(){
+  const R=brRows,use=[];let last=null;
+  if(brStep==="hour"){let h=null;for(const r of R){const k=Math.floor(r[0]/3600);if(k!==h){use.push(r);h=k;}}}
+  else if(brStep==="big"){for(const r of R)if(last==null||Math.abs(r[1]-last)>=5){use.push(r);last=r[1];}}
+  else use.push(...R);
+  use.reverse();const act=brRows.some(r=>r[3][5]);const turns=(a,i)=>a[i]==null?`<td class="mut">no data</td>`:`<td><span class="${a[i]?"up":"mut"}">▲${a[i]}</span> <span class="${a[i+1]?"dn":"mut"}">▼${a[i+1]}</span></td>`;
+  const cell=v=>v==null?`<td class="mut">no data</td>`:`<td class="${upc(v)}">${sgn(v)}</td>`,late=(r,h,v)=>`<td class="${upc(v)}">${v!=null?pcv(v):r[0]+h*3600>R.at(-1)[0]?"to come":"not saved"}</td>`;
+  document.getElementById("brList").innerHTML=`<div class="brrowh"><b>All moments</b><div class="brtabs" id="brStep">${[["hour","Hourly"],["big","Big moves"],["all","All"]].map(([k,n])=>`<button data-s="${k}" class="${k===brStep?"on":""}">${n}</button>`).join("")}</div></div>
+    <div class="brscroll"><table class="brtab"><thead><tr><th>Time</th><th>Brain</th>${BRS.map(n=>`<th>${n}</th>`).join("")}${act?"<th>Price action</th>":""}<th>Turns 5m</th><th>Turns 1h</th><th>Chance</th><th>Price</th><th>4 h later</th><th>1 day later</th></tr></thead><tbody>${use.slice(0,brMore).map(r=>
+      `<tr data-t="${r[0]}" class="${r[0]===brSel?"sel":""}"><td>${brTime(r[0])}</td><td><b style="color:${brCol(r[1])}">${sgn(r[1])}</b></td>${r[3].slice(0,act?6:5).map(cell).join("")}${turns(r[8],0)}${turns(r[8],2)}<td>${r[4]==null?`<span class="mut">none</span>`:Math.max(5,Math.min(95,Math.round(r[4]*100)))+"%"}</td><td>${fp(r[2])}</td>${late(r,4,r[6])}${late(r,24,r[7])}</tr>`).join("")}</tbody></table></div>
+    ${use.length>brMore?`<button class="add" id="brMoreB" style="width:100%;margin-top:8px">Show more (${use.length-brMore} left)</button>`:""}
+    <div class="mut" style="margin-top:7px">Turns = how many times the trend turned up ▲ or down ▼ in the 4 hours before. "Big moves" = the Brain moved 5 points or more. After a week, one reading per 15 minutes is kept, for a year. All numbers here use the points you have set now, also for older moments. Only the small numbers inside the option reasons stay as they were saved.</div>`;
+  document.querySelectorAll("#brStep button").forEach(b=>b.onclick=()=>{brStep=b.dataset.s;brMore=60;brList();});
+  document.querySelectorAll("#brList tr[data-t]").forEach(e=>e.onclick=()=>{brPick(brRows.find(r=>r[0]===+e.dataset.t));document.getElementById("brMoment").scrollIntoView({block:"nearest",behavior:"smooth"});});
+  const m=document.getElementById("brMoreB");if(m)m.onclick=()=>{brMore+=120;brList();};
+}
+/* which tools were right, over everything saved */
+async function brScore(){
+  const c=coin,f=brTf,hh=brHours,box=document.getElementById("brScore");
+  let d;try{d=await(await fetch(`/api/brainscore?coin=${encodeURIComponent(c)}&tf=${f}&h=${hh}`)).json();}catch(e){}
+  if(c!==coin||f!==brTf||hh!==brHours)return;
+  const later={4:"4 hours",24:"1 day",168:"7 days"},p=v=>Math.round(v*100)+"%",nm={brain:"🧠 Brain number",trend:`${f} trend`,options:"Options",walls:"Order-book walls",fills:"Fills",whales:"Whales",action5m:"Price action 5m",action1h:"Price action 1h"};
+  const ver={early:["Too early",""],good:["Works so far","up"],bad:["Wrong way so far","dn"],none:["No clear difference",""]};
+  const head=`<div class="brrowh" style="margin-top:0"><b>Price after</b><div class="brtabs" id="brHours">${[4,24,168].map(k=>`<button data-h="${k}" class="${k===hh?"on":""}">${later[k]}</button>`).join("")}</div></div>`;
+  const side=(s,w)=>!s?"":`<p><span class="brver ${ver[s.verdict][1]}">${ver[s.verdict][0]}</span>Said <b>${w}</b>: price ${w==="buy"?"rose":"fell"} <b>${p(s.right)}</b> of the time, usual ${p(s.usual)}. Average ${pcv(s.avg)||"0%"}.<br><span class="mut">${s.cases} separate ${s.cases===1?"case":"cases"}${s.verdict==="early"?`, needs ${d.need}`:""}</span></p>`;
+  box.innerHTML=head+(!d||d.error?`<div class="mut">Couldn't load this. Tap the tab again to retry.</div>`:!d.readings?`<div class="mut">Nothing to judge yet. The first results come ${later[hh]} after the first saved reading.</div>`:
+    `<div class="mut" style="margin-bottom:8px">${nameOf(c)}, ${d.days} ${d.days===1?"day":"days"} of readings. Without any tool, price was higher ${later[hh]} later ${p(d.up)} of the time. A tool is useful only if it beats that.</div>`+
+    d.tools.map(t=>`<div class="brs"><b>${nm[t.k]}</b>${side(t.buy,"buy")}${side(t.sell,"sell")}${!t.buy&&!t.sell?`<p class="mut">Hasn't said buy or sell yet.</p>`:""}</div>`).join("")+
+    `<div class="brs"><b>Chance to reach the target</b><p>${d.chance?`Said <b>${p(d.chance.said)}</b> on average, it happened <b>${p(d.chance.was)}</b> of the time <span class="mut">(${d.chance.days} days)</span>`:`<span class="mut">First results come 30 days after installing this version.</span>`}</p></div>
+    <div class="mut brs">The Brain says buy from +15 and sell from −15, counted with the points you have set now. A tool says buy or sell once it is at a fifth of its scale, whatever points it has. Price action says buy when the past 4 hours had more downtrend than uptrend, like your method, and sell the other way round. Readings close together count as one case. A verdict needs ${d.need} cases and a difference that luck rarely gives.</div>`);
+  box.querySelectorAll("#brHours button").forEach(b=>b.onclick=()=>{brHours=+b.dataset.h;brScore();});
 }
 /* number on top, price below, one shared time axis */
 function brChart(){
-  const box=document.getElementById("brChart"),R=brRows,W=box.clientWidth||340,L=30,H1=120,G=20,H2=54,H=H1+G+H2+20,t0=R[0][0],t1=R.at(-1)[0];
+  const box=document.getElementById("brChart"),R=brRows,W=box.clientWidth||340,L=30,H1=130,G=20,H2=70,H=H1+G+H2+20,t0=R[0][0],t1=R.at(-1)[0];
   const top=Math.max(40,Math.ceil(Math.max(...R.map(r=>Math.abs(r[1])))/20)*20),px=R.map(r=>r[2]),lo=Math.min(...px),hi=Math.max(...px);
-  const x=t=>L+(t-t0)/(t1-t0||1)*(W-L-6),y=v=>6+(top-v)/(2*top)*(H1-12),yp=p=>H1+G+4+(hi-p)/(hi-lo||1)*(H2-8);
+  const x=t=>L+(t-t0)/(t1-t0||1)*(W-L-6),y=v=>20+(top-v)/(2*top)*(H1-26),yp=p=>H1+G+4+(hi-p)/(hi-lo||1)*(H2-8);
   const dt=R.slice(1).map((r,i)=>r[0]-R[i][0]).sort((a,b)=>a-b),gap=Math.max(2700,3*dt[dt.length>>1]);
   const seg=[];R.forEach((r,i)=>{if(!i||r[0]-R[i-1][0]>gap)seg.push([]);seg.at(-1).push(r);});
   const line=(s,f)=>s.length>1?"M"+s.map(r=>`${x(r[0]).toFixed(1)} ${f(r).toFixed(1)}`).join("L"):`M${x(s[0][0])} ${f(s[0])}h.1`;
@@ -1114,26 +1246,18 @@ function brChart(){
     <path d="${area}" fill="#26a69a" fill-opacity=".28" clip-path="url(#brUp)"/><path d="${area}" fill="#ef5350" fill-opacity=".28" clip-path="url(#brDn)"/>
     <g fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${score}" stroke="#26a69a" clip-path="url(#brUp)"/><path d="${score}" stroke="#ef5350" clip-path="url(#brDn)"/>
     <path d="${seg.map(s=>line(s,r=>yp(r[2]))).join("")}" stroke="#aab4c4" stroke-width="1.5"/></g>
+    ${tx(L,11,"Brain number: green = good for buying, red = against","start")}
     ${tx(L,H1+G-3,`Price ${fp(lo)} to ${fp(hi)}`,"start")}
     ${tx(L,H-4,tick(t0),"start")}${tx((L+W-6)/2,H-4,tick((t0+t1)/2),"middle")}${tx(W-6,H-4,tick(t1))}
     <g id="brCur" style="display:none"><path d="M0 0V${H-18}" stroke="#aab4c4" stroke-dasharray="3 3"/><circle r="4" fill="#e6ebf5" stroke="#10151f" stroke-width="2"/><circle r="4" fill="#e6ebf5" stroke="#10151f" stroke-width="2"/></g></svg>`;
-  const show=r=>{document.getElementById("brRead").innerHTML=`<b style="color:var(--text)">${sgn(r[1])}</b> · ${brTime(r[0])} · price ${fp(r[2])}<br>${brParts(r[3])}`;},cur=document.getElementById("brCur"),dots=cur.querySelectorAll("circle");
-  const move=e=>{const b=box.getBoundingClientRect(),X=(e.clientX-b.left)*W/b.width,r=R.reduce((a,q)=>Math.abs(x(q[0])-X)<Math.abs(x(a[0])-X)?q:a);
-    cur.style.display="";cur.setAttribute("transform",`translate(${x(r[0])} 0)`);dots[0].setAttribute("cy",y(r[1]));dots[1].setAttribute("cy",yp(r[2]));show(r);};
-  box.onpointermove=box.onpointerdown=move;box.onpointerleave=e=>{if(e.pointerType==="mouse"){cur.style.display="none";show(R.at(-1));}};show(R.at(-1));
+  const cur=document.getElementById("brCur"),dots=cur.querySelectorAll("circle"),near=e=>{const q=box.getBoundingClientRect(),X=(e.clientX-q.left)*W/q.width;return R.reduce((a,r)=>Math.abs(x(r[0])-X)<Math.abs(x(a[0])-X)?r:a);};
+  const put=r=>{cur.style.display="";cur.setAttribute("transform",`translate(${x(r[0])} 0)`);dots[0].setAttribute("cy",y(r[1]));dots[1].setAttribute("cy",yp(r[2]));};
+  brMark=()=>{const r=R.find(q=>q[0]===brSel);if(r)put(r);};
+  let tm=0;const go=(e,now)=>{const r=near(e);put(r);clearTimeout(tm);if(r[0]!==brSel)tm=setTimeout(()=>brPick(r),now?0:150);};
+  box.onclick=e=>go(e,1);box.onpointermove=e=>{if(e.pointerType!=="mouse"||e.buttons)go(e);else put(near(e));};box.onpointerleave=()=>{if(!tm||brSel)brMark();};
 }
-const BRS=["Trend","Options","Walls","Fills","Whales"];
-const brParts=p=>p.map((v,i)=>`${BRS[i]} ${v==null?"no data":sgn(v)}`).join(" · ");
-/* every move of the number, with the tools that caused it */
-function brChanges(since){
-  const min=brDays===1?5:10,out=[];let a=brRows[0];
-  for(const r of brRows)if(Math.abs(r[1]-a[1])>=min){out.push([a,r]);a=r;}
-  document.getElementById("brChanges").innerHTML=`<div class="lvh">What changed it (moves of ${min} points or more)</div>`+
-    (out.reverse().slice(0,50).map(([p,r])=>{const d=r[1]-p[1],why=r[3].map((v,i)=>[(v||0)-(p[3][i]||0),i,v]).filter(w=>w[0]).sort((m,n)=>Math.abs(n[0])-Math.abs(m[0])).slice(0,3);
-      return`<div class="brch"><b class="${d>0?"up":"dn"}">${d>0?"▲":"▼"} ${sgn(p[1])} to ${sgn(r[1])}</b><div class="mut" style="text-align:right">${brTime(r[0])}</div><span>${why.map(w=>`${BRS[w[1]]} ${w[2]==null?"lost its data":sgn(w[0])}`).join(" · ")} · price ${fp(r[2])}</span></div>`;}).join("")||`<div class="mut">No move that big in this period.</div>`)+
-    (out.length>50?`<div class="mut">Showing the latest 50 of ${out.length}.</div>`:"")+
-    `<div class="mut" style="border-top:1px solid var(--border);margin-top:4px;padding-top:7px">${brTf} trend, saved since ${brTime(since)}, every 5 minutes. Older than a week: every 15 minutes, kept for a year.</div>`;
-}
+let brMark=()=>{};
+const BRS=["Trend","Options","Walls","Fills","Whales"],BRA="Price action";
 /* Telegram alerts on the Brain number; the server checks them day and night */
 const brRule=a=>`${a.op==="up"?"Rises to":"Falls to"} ${sgn(a.value)} (${a.tf||"4h"})`;
 async function brAlerts(method,q,body){
@@ -1470,8 +1594,10 @@ function init(){mkChart();fillTypes();chips();
   document.getElementById("wlBtn").onclick=openWatchlist;
   document.getElementById("wlAdd").onclick=()=>toggleWatch();
   document.querySelectorAll("#brTf button").forEach(b=>b.onclick=()=>setBrTf(b.dataset.f));brTfDraw();
+  document.getElementById("brBody").addEventListener("toggle",e=>{if(e.target.id==="brWhy"&&e.target.isConnected)brWhyOpen=e.target.open;},true);
   document.getElementById("brOpen").onclick=openBrain;
   document.querySelectorAll("#brPop [data-t]").forEach(b=>b.onclick=()=>brShow(b.dataset.t));
+  document.querySelectorAll("#brView button").forEach(b=>b.onclick=()=>{brView=b.dataset.v;brHistory();});
   document.querySelectorAll("#brRange [data-d]").forEach(b=>b.onclick=()=>{brDays=+b.dataset.d;document.querySelectorAll("#brRange button").forEach(q=>q.classList.toggle("on",q===b));brHistory();});
   document.getElementById("brain").onclick=openBrain;document.getElementById("brain").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openBrain();}};
   document.getElementById("brAdd").onclick=brAdd;
