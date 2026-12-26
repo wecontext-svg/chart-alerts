@@ -3657,22 +3657,92 @@ def _move_after(times, rows, i, hours):
     return (rows[j][2] / rows[i][2] - 1) * 100
 
 
+def _brain_zone_marks(rows):
+    """Times at which the Brain reached the Buy zone (its label, so +40 and a fresh
+    downtrend). It must leave the zone clearly before it can count again, like the
+    alerts. If it was already there at the first reading, nobody knows since when."""
+    out, inside = [], None
+    for r in rows:
+        there = r[1] >= 40 and (r[6][0] or 0) >= 0.6
+        if there and inside is False:
+            out.append(r[0])
+        if there:
+            inside = True
+        elif inside is None or r[1] < 40 - BRAIN_REARM or (r[6][0] or 0) < 0.6:
+            inside = False
+    return out
+
+
+_brain_4h_memo = {}  # coin -> (first candle asked for, last finished candle, marks)
+
+
+def _brain_4h_marks(coin, cs):
+    """[(time, "down" | "setup", price)]: 4h downtrend starts and Bounce setups, the
+    same rules as the trend reading and the depth levels. cs are finished 4h candles."""
+    down, out, week, last = _down_flags(cs), [], [], None
+    for i, c in enumerate(cs):
+        end = c["t"] // 1000 + _TF_SEC["4h"]
+        if i > 100 and down[i] and not down[i - 1]:
+            out.append((end, "down", c["c"]))
+        if coin not in BOUNCE_COINS or not _weekday_4h(c):
+            continue
+        week.append(c)
+        if down[i] and (last is None or c["t"] - last >= DEPTH_DAYS * 86400_000) and (_bounce_score(week[-400:]) or 0) > 1:
+            last = c["t"]
+            out.append((end, "setup", c["c"]))
+    return out
+
+
+async def _brain_marks_4h(session, coin, since):
+    """The marks above from `since` on, or None when the candles don't load."""
+    sec = _TF_SEC["4h"]
+    start, done = int(since // sec - 60 * 6) * sec, int(time.time() // sec - 1) * sec
+    ent = _brain_4h_memo.get(coin)
+    if not ent or ent[0] > start or ent[1] != done:
+        try:
+            data = await hl_info(session, {"type": "candleSnapshot", "req": {
+                "coin": coin, "interval": "4h", "startTime": start * 1000, "endTime": int(time.time() * 1000)}})
+            cs = [{"t": c["t"], "h": float(c["h"]), "l": float(c["l"]), "c": float(c["c"])}
+                  for c in data or [] if c["t"] // 1000 <= done]
+        except Exception as e:
+            print("brain marks error", coin, type(e).__name__, e)
+            return None
+        if not cs:
+            return None
+        ent = _brain_4h_memo[coin] = (start, done, await asyncio.to_thread(_brain_4h_marks, coin, cs))
+    return [m for m in ent[2] if m[0] >= since]
+
+
 async def api_brain_history(request):
     """[[time, score], ...] of the saved readings, for the strip on the chart.
     With ?days=N that period in full, at most ~1,500 rows: [time, score, price,
     [points per tool or null], chance, target, % after 4 hours, % after 1 day,
-    [ups 5m, downs 5m, ups 1h, downs 1h], bounce -1..1]."""
+    [ups 5m, downs 5m, ups 1h, downs 1h], bounce -1..1]; and marks: [time, kind,
+    price, time of the first reading from then on or null] with kind down, setup or
+    zone. marks_ok is false when the 4h candles behind down and setup didn't load."""
     rows = await asyncio.to_thread(_brain_rows, request.query.get("coin", ""), _brain_tf(request.query.get("tf")))
     if "days" not in request.query:
         return web.json_response([r[:2] for r in rows])
     since = time.time() - max(1, min(BRAIN_KEEP_DAYS, _f(request.query["days"]) or 1)) * 86400
     times = [r[0] for r in rows]
     use = range(bisect.bisect_left(times, since), len(rows))
+    first = rows[use[0]][0] if use else since
     use = use[::-1][::max(1, math.ceil(len(use) / 1500))][::-1]  # keeps the newest
+    m4 = await _brain_marks_4h(request.app["session"], request.query.get("coin", ""), first) if use else []
+    marks = [(t, "zone", None) for t in _brain_zone_marks(rows) if t >= first] + (m4 or [])
+    at, extra = [], set()
+    for t, kind, px in sorted(marks, key=lambda m: m[:2]):
+        i = bisect.bisect_left(times, t)
+        ok = i < len(rows) and times[i] - t <= 1800
+        if t <= times[-1]:
+            at.append([t, kind, px if px is not None else rows[i][2], times[i] if ok else None])
+            if ok:
+                extra.add(i)  # every mark has its reading in the table
+    use = sorted(extra.union(use))
 
     def pct(v):
         return None if v is None else round(v, 2)
-    return web.json_response({"since": times[0] if rows else None, "rows": [
+    return web.json_response({"since": times[0] if rows else None, "marks": at, "marks_ok": m4 is not None, "rows": [
         [*rows[i][:6], pct(_move_after(times, rows, i, 4)), pct(_move_after(times, rows, i, 24)), rows[i][7], rows[i][6][7]] for i in use]})
 
 
