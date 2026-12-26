@@ -2695,12 +2695,13 @@ async def option_history_loop(app):
 # tested model: walls, fills and whales have no past data to test on. SPX and
 # NDX readings are saved so that it can be tested later.
 BRAIN_W = {"trend": 40, "options": 40, "walls": 10, "fills": 5, "whales": 5}
+BRAIN_TFS = ("4h", "1h")  # timeframes the trend part can use; the first is the default
 BRAIN_FRESH_DAYS = 10     # a downtrend start counts this long
 BRAIN_FILE = STATE_DIR / "brain.json"
 BRAIN_KEEP_DAYS = 365
 BRAIN_EVERY = 300
 BRAIN_FINE_DAYS = 7       # older readings are thinned to one per 15 minutes
-BRAIN = read_state(BRAIN_FILE, dict, {})  # coin -> [[t, score, trend, options, walls, fills, whales, px]]
+BRAIN = read_state(BRAIN_FILE, dict, {})  # coin -> [[t, score, trend, options, walls, fills, whales, px, 1h trend]]; score and trend are 4h
 _brain_walls = {}   # coin -> (time, smoothed imbalance)
 _brain_cache = {}   # coin -> (time, result)
 _brain_locks = {}
@@ -2729,60 +2730,108 @@ def _down_start(candles, ema_len=50, lookback=50, thresh=0.70):
     return now, i
 
 
-async def _brain_trend(session, coin, px):
-    c4 = closed_only(await get_candles(session, coin, "4h"))
-    if not c4:  # unknown, not "no trend": the missing points could fire an alert
-        raise RuntimeError("no 4h candles")
-    state, i = _down_start(c4)
+def _day_range(d1):
+    """Average range of the last 14 finished days, in price; None if too few."""
+    d1 = d1[-15:]
+    if len(d1) < 15:
+        return None
+    return sum(max(b["h"], a["c"]) - min(b["l"], a["c"]) for a, b in zip(d1, d1[1:])) / 14
+
+
+async def _brain_trend(session, coin, px, rng, tf):
+    cs = closed_only(await get_candles(session, coin, tf, live=False))
+    if not cs:  # unknown, not "no trend": the missing points could fire an alert
+        raise RuntimeError(f"no {tf} candles")
+    state, i = _down_start(cs)
     if state is None:
-        return None, "not enough 4h candles yet"
+        return None, f"not enough {tf} candles yet"
     if state == "up":
-        return 0.0, "4h uptrend: no downtrend entry now"
+        return 0.0, f"{tf} uptrend: no downtrend entry now"
     if state == "none":
-        return 0.0, "no 4h trend: no downtrend entry now"
-    start = c4[i]["c"]
-    days = (time.time() - (c4[i]["t"] / 1000 + 14400)) / 86400
+        return 0.0, f"no {tf} trend: no downtrend entry now"
+    start = cs[i]["c"]
+    days = (time.time() - (cs[i]["t"] / 1000 + _TF_SEC[tf])) / 86400
     move = (px - start) / start * 100
     ago = f"{days * 24:.0f}h" if days < 2 else f"{days:.0f} days"
-    txt = f"4h downtrend started {ago} ago at {_px_text(start)}, price {move:+.1f}% since"
+    txt = f"{tf} downtrend started {ago} ago at {_px_text(start)}, price {move:+.1f}% since"
     if days > BRAIN_FRESH_DAYS:
         return 0.2, txt + " (old signal)"
-    d1 = closed_only(await get_candles(session, coin, "1d"))[-15:]
-    if not d1:
-        raise RuntimeError("no daily candles")
-    if len(d1) == 15:
-        rng = sum(max(b["h"], a["c"]) - min(b["l"], a["c"]) for a, b in zip(d1, d1[1:])) / 14
-        if px <= start - rng:
-            return 1.0, txt + ", a full average day's range lower"
+    if rng and px <= start - rng:
+        return 1.0, txt + ", a full average day's range lower"
     return 0.6, txt
 
 
-async def _brain_options(coin, px):
+# The owner's order: daily walls matter most, then weekly, then monthly.
+BRAIN_EXPIRIES = (("near", "daily", 3), ("week", "weekly", 2), ("month", "monthly", 1))
+_brain_wall_memo = {}   # symbol -> ((data date, day), {mode: walls})
+
+
+def _option_day(now):
+    """The day whose expiry still trades: after the New York close it's the next."""
+    y = now.year  # US summer time: second Sunday of March to first of November
+    mar, nov = dt.date(y, 3, 8), dt.date(y, 11, 1)
+    summer = (mar + dt.timedelta(days=6 - mar.weekday()) <= now.date()
+              < nov + dt.timedelta(days=6 - nov.weekday()))
+    ny = now - dt.timedelta(hours=4 if summer else 5)
+    return ny.date() + dt.timedelta(days=ny.hour * 60 + ny.minute >= 16 * 60 + 15)
+
+
+async def _brain_walls_of(chain, day):
+    tag, (old, got) = (chain["date"], day), _brain_wall_memo.get(chain["sym"], (None, None))
+    if old != tag:
+        def work():
+            return {m: _wall_levels(chain, m, day) for m, _, _ in BRAIN_EXPIRIES}
+        got = await asyncio.to_thread(work)
+        _brain_wall_memo[chain["sym"]] = (tag, got)
+    return got
+
+
+def _wall_score(px, w, rng, k=1.0):
+    """One expiry, -1..+1. Near the put wall is good for buying, near the call
+    wall is bad. A wall that price has broken fades out and never turns against
+    the direction. Max pain pulls a little. k converts QQQ levels to NDX."""
+    def near(d):  # d = how far price is on the unbroken side
+        return max(0.0, 1 - d / rng if d >= 0 else 1 + 2 * d / rng)
+    put = near(px - w["put_wall"] * k) if w["put_wall"] else 0
+    call = near(w["call_wall"] * k - px) if w["call_wall"] else 0
+    return 0.8 * (put - call) + 0.2 * _clip((w["max_pain"] * k - px) / rng)
+
+
+async def _brain_options(coin, px, rng):
     """Saved option data only, so this never spends download credits."""
     res = await get_option_levels_cached(coin)
     if res.get("error"):
         return None, "no recent option data (load 📌 Options)"
-    lv = [(_OPT_NAMES[k], res[k]) for k in _OPT_NAMES if res.get(k)]
+    if not rng:
+        return None, "not enough daily candles yet"
+    chain, day = await load_chain(_opt_symbol(coin)), _option_day(_utc_now())
+    sets = [(await _brain_walls_of(chain, day), 1.0)]
     if coin == "xyz:XYZ100":
-        ndx, qqq = await load_chain("NDX"), await load_chain("QQQ")
-        if ndx and qqq and ndx["date"] == qqq["date"] and ndx["spot"] and qqq["spot"]:
-            q = await levels_from_chain(qqq, "near")
-            lv += [("QQQ " + _OPT_NAMES[k], q[k] * ndx["spot"] / qqq["spot"])
-                   for k in _OPT_NAMES if q.get(k)]
-    lv = [(n, p) for n, p in lv if abs(p - px) / px <= 0.05]
-    below = max((x for x in lv if x[1] < px), key=lambda x: x[1], default=None)
-    above = min((x for x in lv if x[1] >= px), key=lambda x: x[1], default=None)
+        qqq = await load_chain("QQQ")
+        if qqq and qqq["date"] == chain["date"] and chain["spot"] and qqq["spot"]:
+            sets.append((await _brain_walls_of(qqq, day), chain["spot"] / qqq["spot"]))
+    use = []  # (name, weight, score, walls to show)
+    for mode, name, weight in BRAIN_EXPIRIES:
+        got = [(w[mode], k) for w, k in sets if not w[mode].get("error")]
+        if got:
+            use.append((name, weight, sum(_wall_score(px, w, rng, k) for w, k in got) / len(got), got[0]))
+    if not use:
+        return None, "no upcoming expiry in the option data"
+    total = sum(u[1] for u in use)
+    # x2: walls of all three expiries are rarely close together, so without it
+    # most of the points could never be used
+    v = _clip(2 * sum(w * x for _, w, x, _ in use) / total)
 
-    def say(x):
-        return f"{x[0]} {_px_text(x[1])} ({(x[1] - px) / px * 100:+.1f}%)"
-    if below and above:
-        up, dn = above[1] - px, px - below[1]
-        return _clip((up - dn) / (up + dn)), f"support {say(below)}, resistance {say(above)}"
-    if below:
-        return 0.0, f"support {say(below)}, no level close above"
-    if above:
-        return 0.0, f"resistance {say(above)}, no level close below"
-    return 0.0, "no option level within 5% of price"
+    def wall(p, k):
+        return f"{_px_text(p * k)} ({(p * k - px) / px * 100:+.1f}%)" if p else "none"
+    txt = " · ".join(f"{name} {round(2 * w * x / total * BRAIN_W['options']):+d}: put wall {wall(g['put_wall'], k)}, "
+                     f"call wall {wall(g['call_wall'], k)}" for name, w, x, (g, k) in use)
+    if len(sets) > 1:
+        txt += " · QQQ walls counted half"
+    flip = res.get("gamma_flip")
+    if flip and px < flip:
+        txt += f" · ⚠️ below the gamma flip {_px_text(flip)}: a fall can speed up"
+    return v, txt
 
 
 async def _brain_book(session, coin):
@@ -2837,9 +2886,26 @@ for _rows in BRAIN.values():
 
 async def compute_brain(session, coin):
     px, walls, wtxt = await _brain_book(session, coin)
-    got = {"trend": await _brain_trend(session, coin, px),
-           "options": await _brain_options(coin, px),
-           "walls": (walls, wtxt), "fills": _brain_fills(coin), "whales": _brain_whales(coin)}
+    d1 = closed_only(await get_candles(session, coin, "1d", live=False))
+    if not d1:  # unknown: guessing could fire an alert
+        raise RuntimeError("no daily candles")
+    rng = _day_range(d1)
+    trend = {}
+    for tf in BRAIN_TFS:
+        try:
+            trend[tf] = await _brain_trend(session, coin, px, rng, tf)
+        except Exception as e:
+            print("brain trend error", coin, tf, e)  # the other timeframe still works
+    return {"t": int(time.time()), "px": px, "trend": trend,
+            "rest": {"options": await _brain_options(coin, px, rng), "walls": (walls, wtxt),
+                     "fills": _brain_fills(coin), "whales": _brain_whales(coin)}}
+
+
+def _brain_view(coin, base, tf):
+    """The reading with the trend of one timeframe; everything else is shared."""
+    if tf not in base["trend"]:
+        raise RuntimeError(f"no {tf} trend")
+    got = {"trend": base["trend"][tf], **base["rest"]}
     parts = [{"k": k, "v": None if v is None else round(v, 2), "max": BRAIN_W[k],
               "pts": _brain_pts(k, v) or 0, "txt": txt}
              for k, (v, txt) in got.items()]
@@ -2847,17 +2913,21 @@ async def compute_brain(session, coin):
     setup = (got["trend"][0] or 0) >= 0.6
     label = ("Buy zone" if score >= 40 and setup else "Leans buy" if score >= 15
              else "Mixed" if score > -15 else "Leans sell" if score > -40 else "Sell pressure")
-    return {"coin": coin, "t": int(time.time()), "px": px, "score": score, "label": label,
+    return {"coin": coin, "tf": tf, "t": base["t"], "px": base["px"], "score": score, "label": label,
             "setup": setup, "parts": parts}
 
 
-async def brain_now(session, coin, max_age=5):
+async def brain_now(session, coin, max_age=5, tf=BRAIN_TFS[0]):
     """Shared by the page and the alerts, so both see the same number."""
     async with _brain_locks.setdefault(coin, asyncio.Lock()):
         ent = _brain_cache.get(coin)
         if not ent or time.time() - ent[0] > max_age:
             ent = _brain_cache[coin] = (time.time(), await compute_brain(session, coin))
-        return ent[1]
+        return _brain_view(coin, ent[1], tf)
+
+
+def _brain_tf(v):
+    return v if v in BRAIN_TFS else BRAIN_TFS[0]
 
 
 async def api_brain(request):
@@ -2865,14 +2935,14 @@ async def api_brain(request):
     if not re.fullmatch(r"[\w:.-]{1,40}", coin):
         return web.json_response({"error": "unknown market"}, status=400)
     try:
-        return web.json_response(await brain_now(request.app["session"], coin))
+        return web.json_response(await brain_now(request.app["session"], coin, tf=_brain_tf(request.query.get("tf"))))
     except Exception as e:
         print("brain error", coin, type(e).__name__, e)
         return web.json_response({"error": "Live data isn't answering right now."}, status=502)
 
 
 # Telegram when the Brain number reaches a chosen value. Saved in settings.json
-# as {id, coin, op: "up"/"down", value, armed}.
+# as {id, coin, op: "up"/"down", value, armed, tf}; without tf it is 4h.
 BRAIN_ALERT_EVERY = 30
 BRAIN_REARM = 5          # points it must move back before it can fire again
 BRAIN_ALERTS_MAX = 40
@@ -2903,7 +2973,7 @@ def format_brain_alert(a, r):
     rows = "\n".join(f"{p['k']} " + ("no data" if p["v"] is None else f"{p['pts']:+d}")
                      + f" · {esc(p['txt'])}" for p in r["parts"])
     way = "rose to" if a["op"] == "up" else "fell to"
-    return (f"🧠 <b>{esc(a['coin'].split(':')[-1])}</b> Brain {way} <b>{r['score']:+d}</b> "
+    return (f"🧠 <b>{esc(a['coin'].split(':')[-1])}</b> Brain ({r['tf']} trend) {way} <b>{r['score']:+d}</b> "
             f"({esc(r['label'])})\nyour number: {a['value']:+d} · price {_px_text(r['px'])}\n{rows}"
             + chart_link(a["coin"]))
 
@@ -2913,12 +2983,18 @@ async def brain_alert_loop(app):
         await asyncio.sleep(BRAIN_ALERT_EVERY)
         for coin in {a["coin"] for a in SETTINGS.get("brain_alerts") or []}:
             try:
-                r = await brain_now(app["session"], coin, max_age=20)
+                views = {}
+                for tf in {_brain_tf(a.get("tf")) for a in SETTINGS["brain_alerts"] if a["coin"] == coin}:
+                    try:
+                        views[tf] = await brain_now(app["session"], coin, max_age=20, tf=tf)
+                    except Exception as e:  # keep checking the other timeframe
+                        print("brain alert error", coin, tf, type(e).__name__, e)
                 before = [a["armed"] for a in SETTINGS["brain_alerts"]]
                 for a in SETTINGS["brain_alerts"]:
-                    if a["coin"] == coin and brain_alert_check(a, r["score"]) and not muted():
+                    r = views.get(_brain_tf(a.get("tf"))) if a["coin"] == coin else None
+                    if r and brain_alert_check(a, r["score"]) and not muted():
                         queue_message(format_brain_alert(a, r))
-                        journal_add(coin, f"🧠 Brain {'≥' if a['op'] == 'up' else '≤'} {a['value']:+d}", r["px"],
+                        journal_add(coin, f"🧠 Brain {r['tf']} {'≥' if a['op'] == 'up' else '≤'} {a['value']:+d}", r["px"],
                                     [f"{p['k']} {p['pts']:+d}" for p in r["parts"] if p["v"] is not None])
                 if before != [a["armed"] for a in SETTINGS["brain_alerts"]]:
                     save_settings()
@@ -2940,10 +3016,12 @@ async def api_brain_alerts(request):
             return web.json_response({"error": "Enter a number from -100 to 100."}, status=400)
         if len(rows) >= BRAIN_ALERTS_MAX:
             return web.json_response({"error": f"At most {BRAIN_ALERTS_MAX} Brain alerts."}, status=400)
-        new = {"id": _new_id(), "coin": coin, "op": b["op"], "value": round(v), "armed": True}
-        if not any((a["coin"], a["op"], a["value"]) == (coin, new["op"], new["value"]) for a in rows):
+        new = {"id": _new_id(), "coin": coin, "op": b["op"], "value": round(v), "armed": True,
+               "tf": _brain_tf(b.get("tf"))}
+        if not any((a["coin"], a["op"], a["value"], _brain_tf(a.get("tf"))) ==
+                   (coin, new["op"], new["value"], new["tf"]) for a in rows):
             try:  # already there: wait for the next time it gets there
-                score = (await brain_now(request.app["session"], coin, max_age=20))["score"]
+                score = (await brain_now(request.app["session"], coin, max_age=20, tf=new["tf"]))["score"]
                 new["armed"] = score < new["value"] if new["op"] == "up" else score > new["value"]
             except Exception:
                 pass
@@ -2954,8 +3032,12 @@ async def api_brain_alerts(request):
 
 async def api_brain_history(request):
     """[[time, score], ...] of the saved readings. With ?days=N, that period as
-    [time, score, price, [points per tool or null]], at most ~1,500 rows."""
+    [time, score, price, [points per tool or null]], at most ~1,500 rows.
+    ?tf=1h uses the 1h trend, which only readings since that choice existed have."""
     rows = BRAIN.get(request.query.get("coin", ""), [])
+    if _brain_tf(request.query.get("tf")) == "1h":
+        rows = [[r[0], sum(_brain_pts(k, v) or 0 for k, v in zip(BRAIN_W, [r[8], *r[3:7]])), r[8], *r[3:8]]
+                for r in rows if len(r) > 8 and r[8] is not None]
     if "days" not in request.query:
         return web.json_response([r[:2] for r in rows])
     since = time.time() - max(1, min(BRAIN_KEEP_DAYS, _f(request.query["days"]) or 1)) * 86400
@@ -2988,14 +3070,18 @@ async def brain_loop(app):
             try:
                 # low priority, and outside brain_now: its lock would make the
                 # page and the alerts wait too
-                for tf in ("4h", "1d"):
-                    await get_candles(app["session"], coin, tf, background=True)
+                for tf in (*BRAIN_TFS, "1d"):
+                    await get_candles(app["session"], coin, tf, live=False, background=True)
                 r = await brain_now(app["session"], coin, max_age=20)
+                try:
+                    r1 = (await brain_now(app["session"], coin, max_age=20, tf="1h"))["parts"][0]["v"]
+                except Exception:
+                    r1 = None
             except Exception as e:
                 print("brain_loop error", coin, type(e).__name__, e)
                 continue
             rows = BRAIN.setdefault(coin, [])
-            rows.append([r["t"], r["score"], *[p["v"] for p in r["parts"]], round(r["px"], 6)])
+            rows.append([r["t"], r["score"], *[p["v"] for p in r["parts"]], round(r["px"], 6), r1])
             BRAIN[coin] = _brain_thin(rows, time.time())
         try:
             text = json.dumps(BRAIN, separators=(",", ":"))
