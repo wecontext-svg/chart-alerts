@@ -58,14 +58,13 @@ PORT = int(os.environ.get("PORT", "8000"))
 HOST = os.environ.get("HOST", "0.0.0.0")  # 0.0.0.0 = reachable from your phone on the same Wi-Fi
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")  # if set, the UI requires this password
 
-# Symbols auto-tracked for daily option-level history (no button press needed).
-# Override with OPT_WATCH="NVDA,AMD,...". Only optionable US names record; the
-# rest just error out harmlessly. Pressing 📌 also enrolls any extra symbol.
-_DEFAULT_WATCH = ("NVDA AMD AAPL AMZN GOOGL MSFT META TSLA PLTR HOOD ORCL MU COIN "
-                  "MSTR NFLX AVGO MRVL INTC QCOM ARM TSM DELL IBM LLY GME RIVN RKLB "
-                  "BABA NBIS NOW COST DKNG HIMS WDC SNDK")
-OPT_WATCH = [s if ":" in s else f"xyz:{s}" for s in
-             os.environ.get("OPT_WATCH", _DEFAULT_WATCH).replace(",", " ").split()]
+# Option data: MarketData.app (free plan = 100 credits a day, 1 credit per 1,000
+# contracts). The key only ever comes from the environment.
+MD_TOKEN = os.environ.get("MARKETDATA_TOKEN", "").strip()
+MD_BASE = "https://api.marketdata.app/v1/options/chain"
+# Only these load by themselves, once a day (S&P 500 and Nasdaq-100, ~46
+# credits). Every other symbol loads only when 📌 is pressed.
+OPT_DAILY = ("xyz:SP500", "xyz:XYZ100")
 
 levels_lock = asyncio.Lock()
 
@@ -218,10 +217,13 @@ def save_opthist():
 
 
 def record_opt_snapshot(coin, res):
+    """Stored under the day the data describes, not the day it was fetched."""
     if not coin or not res or res.get("error"):
         return
+    day = res["data_date"]
+    if day in OPTHIST.get(coin, {}):
+        return
     h = OPTHIST.setdefault(coin, {})
-    day = dt.datetime.now(dt.timezone.utc).date().isoformat()
     h[day] = {k: res.get(k) for k in
               ("max_pain", "call_wall", "put_wall", "gamma_flip", "spot")}
     # keep the most recent ~180 days per coin
@@ -305,18 +307,20 @@ def journal_due():
 
 # Short-lived caches so score/confluence conditions can use option levels and
 # the live order book without hammering the feeds every 5s poll.
-_opt_cond_cache = {}
 _book_cond_cache = {}
 
 
-async def get_option_levels_cached(session, coin, ttl=3600, mode="near"):
-    key = (coin, mode)
-    ent = _opt_cond_cache.get(key)
-    if ent and time.time() - ent[0] < ttl:
-        return ent[1]
-    res = await compute_option_levels(session, coin, mode=mode)
-    _opt_cond_cache[key] = (time.time(), res)
-    return res
+async def get_option_levels_cached(coin, mode="near"):
+    """Option levels for alert conditions, from saved data only: alerts must
+    never spend download credits. Data older than OPT_ALERT_MAX_DAYS returns an
+    error dict, which conditions treat as "not met"."""
+    chain = await load_chain(_opt_symbol(coin))
+    if not chain:
+        return {"error": "No saved option data."}
+    age = (_utc_now().date() - dt.date.fromisoformat(chain["date"])).days
+    if age > OPT_ALERT_MAX_DAYS:
+        return {"error": "Saved option data is too old."}
+    return await levels_from_chain(chain, mode)
 
 
 async def get_book_cached(session, coin, ttl=60):
@@ -501,8 +505,132 @@ async def api_indicators(request):
     return web.json_response(load_indicators())
 
 
-# OSI option symbol, e.g. NVDA240920C00120000 -> root, YYMMDD, C/P, strike*1000
-_OPT_RE = re.compile(r"^([A-Z]+)(\d{6})([CP])(\d{8})$")
+# ---------- option data ----------
+# One full chain per symbol is saved in STATE_DIR/option_chains, so expiry
+# modes, alerts and restarts all reuse a single download.
+CHAIN_DIR = STATE_DIR / "option_chains"
+OPT_ALERT_MAX_DAYS = 7
+# A US session's chain becomes "historical" (the cheap, free-plan kind) at the
+# NEXT session's open, 9:30 New York = 13:30/14:30 UTC. Credits reset then too.
+OPT_READY_MIN = 14 * 60 + 35  # 14:35 UTC, safe in summer and winter
+_chains = {}       # sym -> saved chain
+_levels_memo = {}  # sym -> {(chain date, today, mode or "gamma"): result}
+_opt_locks = {}    # sym -> lock, so a double tap can't pay twice
+
+
+def _utc_now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def _opt_symbol(coin):
+    """HL symbol (xyz:NVDA) -> option underlying (NVDA). Price scales verified
+    1:1 for the two indices: xyz:SP500≈SPX, xyz:XYZ100≈NDX."""
+    sym = coin.split(":")[-1].upper()
+    return {"SP500": "SPX", "XYZ100": "NDX"}.get(sym, sym)
+
+
+def _prev_weekday(d):
+    d -= dt.timedelta(days=1)
+    while d.weekday() > 4:
+        d -= dt.timedelta(days=1)
+    return d
+
+
+def expected_chain_date(now):
+    """Newest session whose chain should be available. Ignores US holidays;
+    fetch_chain steps back a day when the provider has nothing."""
+    last = _prev_weekday(now.date())
+    opened = now.weekday() < 5 and now.hour * 60 + now.minute >= OPT_READY_MIN
+    return last if opened else _prev_weekday(last)
+
+
+async def load_chain(sym):
+    if sym not in _chains:
+        f = CHAIN_DIR / f"{sym}.json"
+        if not re.fullmatch(r"[A-Z0-9.]+", sym) or not f.exists():
+            return None
+        try:
+            _chains[sym] = json.loads(await asyncio.to_thread(f.read_text))
+        except Exception as e:
+            print("option chain unreadable", sym, e)
+            return None
+    return _chains[sym]
+
+
+def _write_chain(sym, chain):
+    CHAIN_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = CHAIN_DIR / f"{sym}.tmp"
+    tmp.write_text(json.dumps(chain, separators=(",", ":")))
+    tmp.replace(CHAIN_DIR / f"{sym}.json")
+
+
+def _parse_chain(j):
+    """Column arrays -> [[expiry, "C"/"P", strike, open interest, iv], ...]"""
+    rows = []
+    for exp, side, strike, oi, iv in zip(j["expiration"], j["side"], j["strike"],
+                                         j["openInterest"], j["iv"]):
+        if exp is None or strike is None or side not in ("call", "put"):
+            continue
+        day = dt.datetime.fromtimestamp(exp, dt.timezone.utc).date().isoformat()
+        rows.append([day, "C" if side == "call" else "P", float(strike), oi or 0, iv or 0])
+    spot = next((_f(p) for p in j["underlyingPrice"] if p), None)
+    return rows, spot
+
+
+async def fetch_chain(session, sym, asked):
+    """Download one full chain for `asked`, or the nearest earlier session.
+    Returns (chain, None) or (None, error text). Days without data are free."""
+    if not MD_TOKEN:
+        return None, "Option data key missing: add MARKETDATA_TOKEN in Coolify, then redeploy."
+    if not re.fullmatch(r"[A-Z0-9.]+", sym):
+        return None, f"No options data for {sym}."
+    day = asked
+    for _ in range(3):
+        params = {"date": day.isoformat(), "expiration": "all",
+                  "columns": "expiration,side,strike,openInterest,iv,underlyingPrice"}
+        try:
+            async with session.get(f"{MD_BASE}/{sym}/", params=params,
+                                   headers={"Authorization": f"Bearer {MD_TOKEN}"},
+                                   timeout=ClientTimeout(total=90)) as r:
+                status = r.status
+                body = await r.json(content_type=None) if status in (200, 203) else None
+            if body is not None:
+                rows, spot = await asyncio.to_thread(_parse_chain, body)
+                if rows:
+                    return {"sym": sym, "asked": asked.isoformat(), "date": day.isoformat(),
+                            "spot": spot, "rows": rows}, None
+        except Exception as e:
+            print("option fetch error", sym, type(e).__name__)
+            return None, "Couldn't reach the option data provider. Try again later."
+        if status == 401:
+            return None, "The option data key was rejected. Check MARKETDATA_TOKEN in Coolify."
+        if status == 403:  # one IP address at a time; clears after 5 minutes
+            return None, "The data provider blocked this connection for a few minutes. Try again in 5 minutes."
+        if status == 429:
+            return None, "Today's free option data limit is used up."
+        if status not in (200, 203, 402, 404):
+            return None, f"Option data provider error ({status}). Try again later."
+        day = _prev_weekday(day)
+    return None, f"No options data for {sym}."
+
+
+async def get_chain(session, sym):
+    """Saved chain if it is the newest available, else download it. When the
+    download fails, the last saved chain is returned with the error text."""
+    async with _opt_locks.setdefault(sym, asyncio.Lock()):
+        asked = expected_chain_date(_utc_now())
+        saved = await load_chain(sym)
+        if saved and saved["asked"] >= asked.isoformat():
+            return saved, None
+        chain, err = await fetch_chain(session, sym, asked)
+        if err:
+            return saved, err
+        _chains[sym] = chain
+        try:
+            await asyncio.to_thread(_write_chain, sym, chain)
+        except Exception as e:
+            print("option chain not saved", sym, e)
+        return chain, None
 
 
 def _bs_gamma(S, K, sigma, T):
@@ -514,50 +642,77 @@ def _bs_gamma(S, K, sigma, T):
 
 
 async def compute_option_levels(session, coin, mode="near"):
-    """Max pain + call/put walls + net GEX / gamma flip from CBOE's free
-    delayed feed. Maps HL symbol (xyz:NVDA) -> underlying (NVDA).
-    mode: "near" = nearest expiry (for SPX/NDX that's the DAILY; for most
-    stocks the Friday weekly) · "week" = next Friday · "month" = 3rd-Friday
-    opex (biggest OI, most structural). Returns dict ("error" on failure)."""
-    sym = coin.split(":")[-1].upper()
-    if not sym:
-        return {"error": "no symbol"}
-    # index perps track index options under CBOE's underscore symbols
-    # (price scales verified 1:1: xyz:SP500≈SPX, xyz:XYZ100≈NDX)
-    sym = {"SP500": "_SPX", "XYZ100": "_NDX"}.get(sym, sym)
-    url = f"https://cdn.cboe.com/api/global/delayed_quotes/options/{sym}.json"
-    try:
-        # index chains are huge (SPX ~13MB) — generous timeout
-        async with session.get(
-                url, headers={"User-Agent": "Mozilla/5.0"}, timeout=ClientTimeout(total=40)) as r:
-            if r.status != 200:
-                return {"error": f"No options data for {sym}."}
-            j = await r.json()
-    except Exception as e:
-        return {"error": f"Options fetch failed: {e}"}
+    """Option levels for a symbol, downloading at most once per data day.
+    Returns dict ("error" on failure; "stale" when only older data is left)."""
+    chain, err = await get_chain(session, _opt_symbol(coin))
+    if not chain:
+        return {"error": err}
+    res = await levels_from_chain(chain, mode)
+    return dict(res, stale=err) if err else res
 
-    data = j.get("data") or {}
-    spot = _f(data.get("current_price"))
-    today = dt.date.today()
-    byexp = {}  # exp_date -> {"C": {strike: oi}, "P": {strike: oi}}
-    gex_opts = []  # (strike, sign, oi, iv, T) across ALL expiries, for gamma flip / net GEX
-    for o in data.get("options") or []:
-        m = _OPT_RE.match(o.get("option", ""))
-        if not m:
-            continue
-        _root, ymd, cp, sraw = m.groups()
-        try:
-            exp = dt.date(2000 + int(ymd[:2]), int(ymd[2:4]), int(ymd[4:6]))
-        except Exception:
-            continue
-        strike = int(sraw) / 1000.0
-        oi = o.get("open_interest") or 0
-        d = byexp.setdefault(exp, {"C": {}, "P": {}})
-        d[cp][strike] = d[cp].get(strike, 0) + oi
-        iv = _f(o.get("iv")) or 0.0
-        T = max((exp - today).days, 0) / 365.0
+
+async def levels_from_chain(chain, mode):
+    """Memoised, and computed off the event loop: an index chain has ~30,000
+    contracts, which would stall alerts for seconds."""
+    today = _utc_now().date()
+    memo = _levels_memo.get(chain["sym"], {})
+    tag = (chain["date"], today)
+    gkey, key = tag + ("gamma",), tag + (mode,)
+    if key not in memo:
+        memo = {k: v for k, v in memo.items() if k[:2] == tag}
+        if gkey not in memo:
+            memo[gkey] = await asyncio.to_thread(_gamma_levels, chain, today)
+        memo[key] = await asyncio.to_thread(_wall_levels, chain, mode, today)
+        _levels_memo[chain["sym"]] = memo
+    res = memo[key]
+    return res if res.get("error") else {**res, **memo[gkey]}
+
+
+def _gamma_levels(chain, today):
+    """Net GEX and gamma flip across ALL expiries."""
+    spot = chain["spot"]
+    gex_opts = []  # (strike, sign, oi, iv, T)
+    for exp, cp, strike, oi, iv in chain["rows"]:
+        T = (dt.date.fromisoformat(exp) - today).days / 365.0
         if oi > 0 and iv > 0 and T > 0:
             gex_opts.append((strike, 1 if cp == "C" else -1, oi, iv, T))
+
+    # net dealer gamma at a trial spot (calls +, puts -); sign convention where
+    # below the flip = short gamma (moves amplified), above = long gamma (dampened)
+    def net_gamma(S):
+        return sum(sign * oi * _bs_gamma(S, K, iv, T) for (K, sign, oi, iv, T) in gex_opts)
+
+    gamma_flip = None
+    net_gex = None
+    if gex_opts and spot:
+        # $ GEX at spot, in millions (per 1% move)
+        net_gex = sum(sign * _bs_gamma(spot, K, iv, T) * oi * 100 * spot * spot * 0.01
+                      for (K, sign, oi, iv, T) in gex_opts) / 1e6
+        lo, hi, steps = spot * 0.6, spot * 1.4, 240
+        prev = prev_s = None
+        for i in range(steps + 1):
+            S = lo + (hi - lo) * i / steps
+            g = net_gamma(S)
+            if prev is not None and ((prev <= 0 < g) or (prev >= 0 > g)):
+                gamma_flip = round(prev_s + (S - prev_s) * (0 - prev) / (g - prev), 2)
+                break
+            prev, prev_s = g, S
+
+    return {"gamma_flip": gamma_flip,
+            "net_gex": round(net_gex, 1) if net_gex is not None else None}
+
+
+def _wall_levels(chain, mode, today):
+    """Max pain + call/put walls for one expiry.
+    mode: "near" = nearest expiry (for SPX/NDX that's the DAILY; for most
+    stocks the Friday weekly) · "week" = next Friday · "month" = 3rd-Friday
+    opex (biggest OI, most structural)."""
+    sym = chain["sym"]
+    byexp = {}  # exp_date -> {"C": {strike: oi}, "P": {strike: oi}}
+    for exp, cp, strike, oi, _iv in chain["rows"]:
+        d = byexp.setdefault(exp, {"C": {}, "P": {}})
+        d[cp][strike] = d[cp].get(strike, 0) + oi
+    byexp = {dt.date.fromisoformat(k): v for k, v in byexp.items()}
 
     future = sorted(e for e in byexp if e >= today)
     if not future:
@@ -587,36 +742,14 @@ async def compute_option_levels(session, coin, mode="near"):
                 tot += oi * (K - S)
         return tot
 
-    # net dealer gamma at a trial spot (calls +, puts -); sign convention where
-    # below the flip = short gamma (moves amplified), above = long gamma (dampened)
-    def net_gamma(S):
-        return sum(sign * oi * _bs_gamma(S, K, iv, T) for (K, sign, oi, iv, T) in gex_opts)
-
-    gamma_flip = None
-    net_gex = None
-    if gex_opts and spot:
-        # $ GEX at spot, in millions (per 1% move)
-        net_gex = sum(sign * _bs_gamma(spot, K, iv, T) * oi * 100 * spot * spot * 0.01
-                      for (K, sign, oi, iv, T) in gex_opts) / 1e6
-        lo, hi, steps = spot * 0.6, spot * 1.4, 240
-        prev = prev_s = None
-        for i in range(steps + 1):
-            S = lo + (hi - lo) * i / steps
-            g = net_gamma(S)
-            if prev is not None and ((prev <= 0 < g) or (prev >= 0 > g)):
-                gamma_flip = round(prev_s + (S - prev_s) * (0 - prev) / (g - prev), 2)
-                break
-            prev, prev_s = g, S
-
     return {
         "underlying": sym,
         "expiry": exp.isoformat(),
-        "spot": spot,
+        "data_date": chain["date"],
+        "spot": chain["spot"],
         "max_pain": min(strikes, key=pain),
         "call_wall": max(calls, key=lambda k: calls[k]) if calls else None,
         "put_wall": max(puts, key=lambda k: puts[k]) if puts else None,
-        "gamma_flip": gamma_flip,
-        "net_gex": round(net_gex, 1) if net_gex is not None else None,
     }
 
 
@@ -629,7 +762,7 @@ async def api_option_levels(request):
     if mode not in ("near", "week", "month"):
         mode = "near"
     res = await compute_option_levels(request.app["session"], coin, mode=mode)
-    if mode == "near":
+    if mode == "near" and not res.get("stale"):
         record_opt_snapshot(coin, res)
     return web.json_response(res)
 
@@ -1093,7 +1226,7 @@ async def api_score_zone(request):
     candle_map = {}
     for tf in tfs:
         candle_map[(coin, tf)] = await get_candles(session, coin, tf)
-    opt = (await get_option_levels_cached(session, coin)
+    opt = (await get_option_levels_cached(coin)
            if any(c.get("type") in ("opt", "optroom") for c in conds) else None)
     book = (await get_book_cached(session, coin)
             if any(c.get("type") in ("buywall", "nosellwall") for c in conds) else None)
@@ -1822,7 +1955,7 @@ async def alert_loop(app):
                 candle_map = {}
                 for cn, tf in tf_needs:
                     candle_map[(cn, tf)] = await get_candles(session, cn, tf)
-                opt_map = {c: await get_option_levels_cached(session, c) for c in opt_coins}
+                opt_map = {c: await get_option_levels_cached(c) for c in opt_coins}
                 book_map = {c: await get_book_cached(session, c) for c in book_coins}
 
                 outbox, changed = [], False
@@ -2113,22 +2246,26 @@ async def daily_scan_loop(app):
 
 
 async def option_history_loop(app):
-    """Snapshot option levels once per day at ~14:30 UTC (~10:30am ET), just
-    after the morning OI publishes — so each dated snapshot is that day's fresh
-    walls. Covers your 📌 coins plus the auto-watchlist."""
+    """Load the S&P 500 and Nasdaq-100 chains once per data day and record the
+    daily history. Other symbols are never loaded here (free-plan credits)."""
     session = app["session"]
-    SNAP_MIN = 14 * 60 + 30  # 14:30 UTC
+    tries = {}  # (coin, data day) -> downloads attempted; a timeout may still be billed
     while True:
         try:
-            now = dt.datetime.now(dt.timezone.utc)
-            if now.hour * 60 + now.minute >= SNAP_MIN:
-                today = now.date().isoformat()
-                for coin in sorted(set(OPTHIST.keys()) | set(OPT_WATCH)):
-                    if OPTHIST.get(coin, {}).get(today):
-                        continue  # already captured today
-                    res = await compute_option_levels(session, coin)
+            asked = expected_chain_date(_utc_now()).isoformat()
+            tries = {k: n for k, n in tries.items() if k[1] == asked}
+            for coin in OPT_DAILY:
+                saved = await load_chain(_opt_symbol(coin))
+                fresh = saved and saved["asked"] >= asked
+                if not fresh:
+                    if not MD_TOKEN or tries.get((coin, asked), 0) >= 3:
+                        continue
+                    tries[(coin, asked)] = tries.get((coin, asked), 0) + 1
+                res = await compute_option_levels(session, coin)
+                if res.get("error") or res.get("stale"):
+                    print("daily option load", coin, res.get("error") or res["stale"])
+                else:
                     record_opt_snapshot(coin, res)
-                    await asyncio.sleep(2)  # be gentle on the feed
         except Exception as e:
             print("option_history_loop error", e)
         await asyncio.sleep(900)  # re-check every 15 min so it fires promptly
