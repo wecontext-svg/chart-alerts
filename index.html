@@ -70,7 +70,7 @@
   .add:hover{border-color:var(--border2);color:var(--text);background:var(--surface2);}
   .add:active{transform:translateY(1px);}
   .add .lbl{font-size:11.5px;font-weight:600;}
-  @media (max-width:1345px){.add .lbl{display:none;}}
+  @media (max-width:1510px){.add .lbl{display:none;}}
   #obBtn.on,#ftBtn.on,#whBtn.on,#clnBtn.on,#opBtn.on,#opHistBtn.on{background:var(--accent2);border-color:var(--accent2);color:#fff;}
   #domMeter.chidden{display:none!important;}
   #ftPop{width:225px;right:8px;top:calc(var(--top) + 6px);}
@@ -85,6 +85,16 @@
   .brrow span{grid-column:1/-1;color:var(--muted);font-size:11.5px;}
   .brbar{grid-column:1/-1;position:relative;height:4px;border-radius:2px;background:var(--border);}
   .brbar i{position:absolute;top:0;bottom:0;border-radius:2px;}
+  .brtabs{display:flex;gap:4px;margin-bottom:10px;}
+  .brtabs button{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);color:var(--muted);font:inherit;font-weight:600;padding:7px 4px;cursor:pointer;}
+  .brtabs button.on{color:#fff;background:#26334d;border-color:#3b4d72;}
+  #brPop [data-tab]{display:none;}#brPop [data-tab].on{display:block;}
+  #brChart{position:relative;touch-action:pan-y;cursor:crosshair;}#brChart svg{display:block;width:100%;}
+  #brRead{min-height:52px;line-height:1.45;}
+  .brch{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;padding:7px 0;border-top:1px solid var(--border);}
+  .brch span{grid-column:1/-1;color:var(--muted);font-size:11.5px;}
+  #brPop details{border-top:1px solid var(--border);padding:8px 0 0;}#brPop summary{cursor:pointer;font-weight:600;color:var(--text);}
+  #brPop details p{margin:7px 0 0;}
   #liveBadge{position:absolute;left:8px;bottom:calc(var(--bb) + 34px);z-index:15;display:inline-flex;align-items:center;gap:5px;
     padding:3px 9px;border-radius:20px;font-size:10px;font-weight:700;letter-spacing:.5px;pointer-events:none;
     background:#141a26cc;border:1px solid var(--border);backdrop-filter:blur(4px);}
@@ -145,7 +155,7 @@
   #alerts{width:262px;right:8px;top:calc(var(--top) + 6px);}
   #alList{max-height:calc(100vh - 300px);overflow-y:auto;margin-top:2px;}
   #indPop{width:260px;}
-  #brPop{width:290px;right:8px;top:calc(var(--top) + 6px);max-height:82vh;overflow:auto;}
+  #brPop{width:370px;right:8px;top:calc(var(--top) + 6px);max-height:82vh;overflow:auto;}
   #obPop{width:225px;right:8px;top:calc(var(--top) + 6px);}
   #jrnPop{width:305px;right:8px;top:calc(var(--top) + 6px);max-height:82vh;overflow:auto;}
   #confPop{width:330px;right:8px;top:calc(var(--top) + 6px);max-height:82vh;overflow:auto;}
@@ -250,7 +260,7 @@
     .ohlc{display:none;}
     #barActions{position:fixed;left:0;right:0;bottom:0;z-index:32;height:var(--bb);padding:0 4px env(safe-area-inset-bottom);gap:0;border-left:0;border-top:1px solid var(--border);background:#0d1119;}
     #barActions .add{flex:1 1 0;min-width:0;height:48px;flex-direction:column;gap:3px;padding:0;font-size:17px;line-height:1.1;background:none;border-color:transparent;position:relative;}
-    #barActions .add .lbl{display:block;font-size:10px;font-weight:500;}
+    #barActions .add .lbl{display:block;font-size:9.5px;font-weight:500;letter-spacing:-.2px;}
     #barActions .add.on{background:#1f6feb33;border-color:transparent;color:#9cc5ff;}
     #alN{position:absolute;top:1px;right:4px;}
     .chip{padding:8px 5px 8px 11px;font-size:14px;}
@@ -298,6 +308,7 @@
     <button class="add" id="obBtn" title="order-book walls — heaviest combined buy/sell zones (resting orders)">📊<span class="lbl">Walls</span></button>
     <button class="add" id="ftBtn" title="filled orders — where recent trades actually executed">⚡<span class="lbl">Fills</span></button>
     <button class="add" id="whBtn" title="whale entries — big recorded fills marked where they happened">🐋<span class="lbl">Whales</span></button>
+    <button class="add" id="brOpen" title="Brain: every tool in one number, and how it changed (b)">🧠<span class="lbl">Brain</span></button>
     <button class="add" id="alBtn" title="alerts">🔔<span class="lbl">Alerts</span><span id="alN"></span></button>
   </div>
 </div>
@@ -322,15 +333,33 @@
 <div id="brain" role="button" tabindex="0" aria-label="Brain: combined reading"></div>
 <div class="pop" id="brPop">
   <div class="ph"><b>🧠 Brain</b><span class="cx" data-close="brPop">✕</span></div>
-  <div id="brBody" class="mut">loading…</div>
-  <div style="border-top:1px solid var(--border);margin:6px 0 2px"></div>
-  <label>Telegram alert when the number on this market</label>
-  <div class="pp"><div><select id="brOp" aria-label="Direction"><option value="up">rises to</option><option value="down">falls to</option></select></div>
-  <div><input type="number" id="brVal" value="40" min="-100" max="100" step="5" aria-label="Brain number"></div>
-  <button class="add" id="brAdd">🔔 Add</button></div>
-  <div id="brAlerts"></div>
-  <div class="mut" style="margin-top:8px">+100 = everything favours buying here, −100 = everything is against it. It follows your method, so a fresh 4h downtrend adds points. The mix is not tested yet: walls, fills and whales have no past data. The coloured strip under the candles is its saved history on SPX and NDX.</div>
-  <button class="add" id="brHide" style="width:100%;margin-top:8px">Hide from chart</button>
+  <div class="brtabs" role="tablist"><button data-t="now" role="tab" class="on">Now</button><button data-t="hist" role="tab">History</button><button data-t="al" role="tab">🔔 Alerts</button></div>
+  <div data-tab="now" class="on">
+    <div id="brBody" class="mut">loading…</div>
+    <details class="mut"><summary>How each tool counts</summary>
+      <p><b>The number</b> goes from −100 to +100. +100 = everything favours buying here, −100 = everything is against it. From +40 in a fresh 4h downtrend it says Buy zone.</p>
+      <p><b>Trend vs EMA, up to 35.</b> Follows your method: a new 4h downtrend adds 21, and 35 once price is a full average day's range below where it started. After 10 days it adds 7. No downtrend adds 0.</p>
+      <p><b>Option levels, up to ±25.</b> Plus when price is closer to the level below it than to the one above, minus when it is closer to the one above. On NDX it uses QQQ levels too.</p>
+      <p><b>Order-book walls, up to ±15.</b> Compares orders waiting to buy and to sell within 1% of price, smoothed over about 2 minutes.</p>
+      <p><b>Fills, up to ±15.</b> Compares aggressive buying and selling in the last 4 hours.</p>
+      <p><b>Whales, up to ±10.</b> Compares big buys and sells in the last 24 hours. Needs at least 3.</p>
+      <p>A tool with no data counts as 0. How the tools are weighed is a judgement and has not been tested on past trades yet.</p></details>
+    <button class="add" id="brHide" style="width:100%;margin-top:10px">Hide number from chart</button>
+  </div>
+  <div data-tab="hist">
+    <div class="brtabs" id="brRange"><button data-d="1" class="on">24 hours</button><button data-d="7">7 days</button><button data-d="30">30 days</button><button data-d="365">Year</button></div>
+    <div id="brRead" class="mut"></div>
+    <div id="brChart"></div>
+    <div id="brChanges"></div>
+  </div>
+  <div data-tab="al">
+    <label>Telegram alert when the number on this market</label>
+    <div class="pp"><div><select id="brOp" aria-label="Direction"><option value="up">rises to</option><option value="down">falls to</option></select></div>
+    <div><input type="number" id="brVal" value="40" min="-100" max="100" step="5" aria-label="Brain number"></div>
+    <button class="add" id="brAdd">🔔 Add</button></div>
+    <div id="brAlerts"></div>
+    <div class="mut" style="margin-top:8px">Checked every 30 seconds, day and night. You get one message, and it can alert again after the number moves back by 5.</div>
+  </div>
 </div>
 
 <div class="pop" id="indPop">
@@ -992,8 +1021,9 @@ async function armWalls(min,agg){
 let brainOn=localStorage.hl_brain!=="0",brain=null,brainHist=[],brainAt=0,brainHistAt=0;
 const BRN={trend:"Trend vs EMA (4h)",options:"Option levels",walls:"Order-book walls",fills:"Fills",whales:"Whales"};
 const brCol=v=>v>=15?"#26a69a":v<=-15?"#ef5350":"#aab4c4",sgn=v=>(v>0?"+":v<0?"−":"")+Math.abs(v);
+const brIsOpen=()=>document.getElementById("brPop").classList.contains("on");
 async function brainTick(){
-  if(!brainOn||document.hidden)return;const c=coin;
+  if(!(brainOn||brIsOpen())||document.hidden)return;const c=coin;
   try{
     const d=await(await fetch(`/api/brain?coin=${encodeURIComponent(c)}`)).json();if(c!==coin)return;
     if(!d.error){brain=d;brainAt=Date.now();}
@@ -1001,14 +1031,14 @@ async function brainTick(){
   }catch(e){}
   brainDraw();scheduleDraw();
 }
-function brainReset(){brain=null;brainHist=[];brainAt=brainHistAt=0;placeBrain();if(document.getElementById("brPop").classList.contains("on")){brainDraw();brAlerts();}brainTick();}
+function brainReset(){brain=null;brainHist=[];brainAt=brainHistAt=0;placeBrain();if(brIsOpen()){brainDraw();brAlerts();if(brTab==="hist")brHistory();}brainTick();}
 function brainDraw(){
   const e=document.getElementById("brain"),b=document.getElementById("brBody");
   if(!brain){b.textContent="loading…";return;}
   const col=brCol(brain.score);e.style.setProperty("--bc",col);e.textContent=`🧠 ${sgn(brain.score)}${isPhone()?"":" "+brain.label}`;
-  b.innerHTML=`<div style="display:flex;align-items:baseline;gap:8px;margin:2px 0 8px"><b style="font-size:26px;color:${col}">${sgn(brain.score)}</b><b style="font-size:15px;color:${col}">${escH(brain.label)}</b><span>${escH(nameOf(brain.coin))}</span></div>`+
+  b.innerHTML=`<div style="display:flex;align-items:baseline;gap:8px;margin:2px 0 8px"><b style="font-size:26px;color:${col}">${sgn(brain.score)}</b><b style="font-size:15px;color:${col}">${escH(brain.label)}</b><span>${escH(nameOf(brain.coin))}</span></div>${brThen()}`+
     brain.parts.map(p=>{const w=Math.abs(p.pts)/p.max*50,cc=p.v==null||!p.pts?"var(--muted)":p.pts>0?"#26a69a":"#ef5350";
-      return`<div class="brrow"><b style="color:var(--text)">${BRN[p.k]}</b><b style="color:${cc}">${p.v==null?"no data":`${sgn(p.pts)} of ±${p.max}`}</b><div class="brbar"><i style="width:${w}%;left:${p.pts<0?50-w:50}%;background:${cc}"></i></div><span>${escH(p.txt)}</span></div>`;}).join("");
+      return`<div class="brrow"><b style="color:var(--text)">${BRN[p.k]}</b><b style="color:${cc}">${p.v==null?"no data":`${sgn(p.pts)} of ${p.k==="trend"?"":"±"}${p.max}`}</b><div class="brbar"><i style="width:${w}%;left:${p.pts<0?50-w:50}%;background:${cc}"></i></div><span>${escH(p.txt)}</span></div>`;}).join("");
 }
 /* the tag sits just above the live price, against the price axis */
 function placeBrain(){
@@ -1029,7 +1059,68 @@ function drawBrainStrip(){
 }
 function setBrain(on){brainOn=on;try{localStorage.hl_brain=on?"1":"0";}catch(e){}brBtn();if(on)brainReset();else{placeBrain();drawOverlay();}}
 function brBtn(){document.getElementById("brToggle").textContent=brainOn?"🧠 Hide Brain":"🧠 Show Brain";}
-function openBrain(){if(openOnly("brPop")){brainDraw();brAlerts();}}
+function openBrain(){if(openOnly("brPop")){brainDraw();brAlerts();if(brTab==="hist")brHistory();if(!brain||Date.now()-brainAt>10000)brainTick();}}
+/* where the number was an hour and a day ago */
+function brThen(){
+  const out=[[3600,"1 hour ago"],[86400,"24 hours ago"]].map(([s,n])=>{const t=brain.t-s,r=brainHist.reduce((a,x)=>!a||Math.abs(x[0]-t)<Math.abs(a[0]-t)?x:a,null);return r&&Math.abs(r[0]-t)<=1200?`${n}: <b style="color:var(--text)">${sgn(r[1])}</b>`:"";}).filter(Boolean);
+  return out.length?`<div style="margin:-4px 0 8px">${out.join(" · ")}</div>`:"";
+}
+let brTab="now",brDays=1,brRows=[];
+function brShow(t){
+  brTab=t;document.querySelectorAll("#brPop [data-tab]").forEach(e=>e.classList.toggle("on",e.dataset.tab===t));
+  document.querySelectorAll("#brPop [data-t]").forEach(e=>{e.classList.toggle("on",e.dataset.t===t);e.setAttribute("aria-selected",e.dataset.t===t);});
+  if(t==="hist")brHistory();
+}
+const brTime=t=>new Date(t*1000).toLocaleString("en-GB",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+async function brHistory(){
+  const c=coin,n=brDays,ch=document.getElementById("brChart"),ls=document.getElementById("brChanges"),rd=document.getElementById("brRead");
+  let d;try{d=await(await fetch(`/api/brainhistory?coin=${encodeURIComponent(c)}&days=${n}`)).json();}catch(e){}
+  if(c!==coin||n!==brDays)return;
+  ch.innerHTML=ls.innerHTML=rd.textContent="";brRows=[];
+  if(!d||!d.rows){rd.textContent="Couldn't load the history. Tap the tab again to retry.";return;}
+  if(d.rows.length<2){rd.textContent=["xyz:SP500","xyz:XYZ100"].includes(c)||d.since?"The history has just started. A reading is saved every 5 minutes, so look again in a few minutes.":`History is saved for SPX and NDX, and for any market where you set a Brain alert. ${nameOf(c)} has none yet.`;return;}
+  brRows=d.rows;
+  if(brain&&brain.coin===c&&brain.t>brRows.at(-1)[0])brRows.push([brain.t,brain.score,brain.px,brain.parts.map(p=>p.v==null?null:p.pts)]);
+  brChart();brChanges(d.since);
+}
+/* number on top, price below, one shared time axis */
+function brChart(){
+  const box=document.getElementById("brChart"),R=brRows,W=box.clientWidth||340,L=30,H1=120,G=20,H2=54,H=H1+G+H2+20,t0=R[0][0],t1=R.at(-1)[0];
+  const top=Math.max(40,Math.ceil(Math.max(...R.map(r=>Math.abs(r[1])))/20)*20),px=R.map(r=>r[2]),lo=Math.min(...px),hi=Math.max(...px);
+  const x=t=>L+(t-t0)/(t1-t0||1)*(W-L-6),y=v=>6+(top-v)/(2*top)*(H1-12),yp=p=>H1+G+4+(hi-p)/(hi-lo||1)*(H2-8);
+  const dt=R.slice(1).map((r,i)=>r[0]-R[i][0]).sort((a,b)=>a-b),gap=Math.max(2700,3*dt[dt.length>>1]);
+  const seg=[];R.forEach((r,i)=>{if(!i||r[0]-R[i-1][0]>gap)seg.push([]);seg.at(-1).push(r);});
+  const line=(s,f)=>s.length>1?"M"+s.map(r=>`${x(r[0]).toFixed(1)} ${f(r).toFixed(1)}`).join("L"):`M${x(s[0][0])} ${f(s[0])}h.1`;
+  const yl=v=>y(v).toFixed(1),z=yl(0),score=seg.map(s=>line(s,r=>y(r[1]))).join(""),
+    area=seg.map(s=>line(s,r=>y(r[1]))+`L${x(s.at(-1)[0]).toFixed(1)} ${z}L${x(s[0][0]).toFixed(1)} ${z}Z`).join("");
+  const span=t1-t0,tick=t=>new Date(t*1000).toLocaleString("en-GB",span<172800?{hour:"2-digit",minute:"2-digit"}:{day:"numeric",month:"short"});
+  const tx=(X,Y,s,a)=>`<text x="${X}" y="${Y}" text-anchor="${a||"end"}" fill="#8b95a7" font-size="10.5">${s}</text>`;
+  box.innerHTML=`<svg height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Brain number and price over time">
+    <clipPath id="brUp"><rect x="0" y="0" width="${W}" height="${z}"/></clipPath><clipPath id="brDn"><rect x="0" y="${z}" width="${W}" height="${H1}"/></clipPath>
+    ${[top,0,-top].map(v=>`<path d="M${L} ${yl(v)}H${W-6}" stroke="${v?"#1e2636":"#3a4660"}"/>`+tx(L-5,y(v)+3.5,sgn(v))).join("")}
+    <path d="${area}" fill="#26a69a" fill-opacity=".28" clip-path="url(#brUp)"/><path d="${area}" fill="#ef5350" fill-opacity=".28" clip-path="url(#brDn)"/>
+    <g fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="${score}" stroke="#26a69a" clip-path="url(#brUp)"/><path d="${score}" stroke="#ef5350" clip-path="url(#brDn)"/>
+    <path d="${seg.map(s=>line(s,r=>yp(r[2]))).join("")}" stroke="#aab4c4" stroke-width="1.5"/></g>
+    ${tx(L,H1+G-3,`Price ${fp(lo)} to ${fp(hi)}`,"start")}
+    ${tx(L,H-4,tick(t0),"start")}${tx((L+W-6)/2,H-4,tick((t0+t1)/2),"middle")}${tx(W-6,H-4,tick(t1))}
+    <g id="brCur" style="display:none"><path d="M0 0V${H-18}" stroke="#aab4c4" stroke-dasharray="3 3"/><circle r="4" fill="#e6ebf5" stroke="#10151f" stroke-width="2"/><circle r="4" fill="#e6ebf5" stroke="#10151f" stroke-width="2"/></g></svg>`;
+  const show=r=>{document.getElementById("brRead").innerHTML=`<b style="color:var(--text)">${sgn(r[1])}</b> · ${brTime(r[0])} · price ${fp(r[2])}<br>${brParts(r[3])}`;},cur=document.getElementById("brCur"),dots=cur.querySelectorAll("circle");
+  const move=e=>{const b=box.getBoundingClientRect(),X=(e.clientX-b.left)*W/b.width,r=R.reduce((a,q)=>Math.abs(x(q[0])-X)<Math.abs(x(a[0])-X)?q:a);
+    cur.style.display="";cur.setAttribute("transform",`translate(${x(r[0])} 0)`);dots[0].setAttribute("cy",y(r[1]));dots[1].setAttribute("cy",yp(r[2]));show(r);};
+  box.onpointermove=box.onpointerdown=move;box.onpointerleave=e=>{if(e.pointerType==="mouse"){cur.style.display="none";show(R.at(-1));}};show(R.at(-1));
+}
+const BRS=["Trend","Options","Walls","Fills","Whales"];
+const brParts=p=>p.map((v,i)=>`${BRS[i]} ${v==null?"no data":sgn(v)}`).join(" · ");
+/* every move of the number, with the tools that caused it */
+function brChanges(since){
+  const min=brDays===1?5:10,out=[];let a=brRows[0];
+  for(const r of brRows)if(Math.abs(r[1]-a[1])>=min){out.push([a,r]);a=r;}
+  document.getElementById("brChanges").innerHTML=`<div class="lvh">What changed it (moves of ${min} points or more)</div>`+
+    (out.reverse().slice(0,50).map(([p,r])=>{const d=r[1]-p[1],why=r[3].map((v,i)=>[(v||0)-(p[3][i]||0),i,v]).filter(w=>w[0]).sort((m,n)=>Math.abs(n[0])-Math.abs(m[0])).slice(0,3);
+      return`<div class="brch"><b class="${d>0?"up":"dn"}">${d>0?"▲":"▼"} ${sgn(p[1])} to ${sgn(r[1])}</b><div class="mut" style="text-align:right">${brTime(r[0])}</div><span>${why.map(w=>`${BRS[w[1]]} ${w[2]==null?"lost its data":sgn(w[0])}`).join(" · ")} · price ${fp(r[2])}</span></div>`;}).join("")||`<div class="mut">No move that big in this period.</div>`)+
+    (out.length>50?`<div class="mut">Showing the latest 50 of ${out.length}.</div>`:"")+
+    `<div class="mut" style="border-top:1px solid var(--border);margin-top:4px;padding-top:7px">Saved since ${brTime(since)}, every 5 minutes. Older than a week: every 15 minutes, kept for a year.</div>`;
+}
 /* Telegram alerts on the Brain number; the server checks them day and night */
 const brRule=a=>`${a.op==="up"?"Rises to":"Falls to"} ${sgn(a.value)}`;
 async function brAlerts(method,q,body){
@@ -1365,9 +1456,12 @@ function init(){mkChart();fillTypes();chips();
   document.getElementById("clnBtn").onclick=toggleCleanChart;
   document.getElementById("wlBtn").onclick=openWatchlist;
   document.getElementById("wlAdd").onclick=()=>toggleWatch();
+  document.getElementById("brOpen").onclick=openBrain;
+  document.querySelectorAll("#brPop [data-t]").forEach(b=>b.onclick=()=>brShow(b.dataset.t));
+  document.querySelectorAll("#brRange [data-d]").forEach(b=>b.onclick=()=>{brDays=+b.dataset.d;document.querySelectorAll("#brRange button").forEach(q=>q.classList.toggle("on",q===b));brHistory();});
   document.getElementById("brain").onclick=openBrain;document.getElementById("brain").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openBrain();}};
   document.getElementById("brAdd").onclick=brAdd;
-  document.getElementById("brHide").onclick=()=>{closePops();setBrain(false);toast("Brain hidden","Undo",()=>setBrain(true));};
+  document.getElementById("brHide").onclick=()=>{closePops();setBrain(false);toast("Number hidden. The 🧠 button still opens it","Undo",()=>setBrain(true));};
   document.getElementById("brToggle").onclick=()=>{closePop();setBrain(!brainOn);};brBtn();
   setInterval(brainTick,10000);document.addEventListener("visibilitychange",brainTick);
   document.getElementById("domBtn").onclick=toggleDom;
@@ -1397,7 +1491,7 @@ function init(){mkChart();fillTypes();chips();
   document.getElementById("confX").onclick=closeConf;
   loadMute();
   document.getElementById("testBtn").onclick=async()=>{const r=document.getElementById("testRes");r.textContent="sending…";try{const d=await(await fetch("/api/test",{method:"POST"})).json();r.textContent=(d.ok?"✅ ":"⚠️ ")+d.detail;r.style.color=d.ok?"#26a69a":"#ef5350";}catch(e){r.textContent="⚠️ "+e;r.style.color="#ef5350";}};
-  document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT"||e.target.tagName==="SELECT")return;const m={"1":"1m","2":"5m","3":"1h","4":"4h","5":"1d","6":"1w"};if(m[e.key])setTF(m[e.key]);const tk={t:"trend",r:"ray",e:"extended",m:"measure",f:"fib",a:"vwapanchor",h:"level",c:"cursor"};if(tk[e.key])setTool(tk[e.key]);if(e.key==="i")document.getElementById("addBtn").click();if(e.key==="v")toggleCleanChart();if(e.key==="Escape"){closePop();closeConf();clearMeasure();setTool("cursor");document.getElementById("alerts").classList.remove("on");}});
+  document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT"||e.target.tagName==="SELECT")return;const m={"1":"1m","2":"5m","3":"1h","4":"4h","5":"1d","6":"1w"};if(m[e.key])setTF(m[e.key]);const tk={t:"trend",r:"ray",e:"extended",m:"measure",f:"fib",a:"vwapanchor",h:"level",c:"cursor"};if(tk[e.key])setTool(tk[e.key]);if(e.key==="i")document.getElementById("addBtn").click();if(e.key==="v")toggleCleanChart();if(e.key==="b")openBrain();if(e.key==="Escape"){closePop();closeConf();clearMeasure();setTool("cursor");document.getElementById("alerts").classList.remove("on");}});
   document.addEventListener("click",e=>{const p=document.getElementById("indPop");if(p.classList.contains("on")&&!p.contains(e.target)&&!e.target.closest("#addBtn")&&!e.target.closest(".chip"))closePop();});
   markSym();markTF();
   load_().then(()=>{loadAux();}).then(loadIndicators).then(loadLevels).then(connect).catch(()=>{});loadWatchlist();brainTick();}

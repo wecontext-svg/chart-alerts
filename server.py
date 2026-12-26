@@ -2698,7 +2698,8 @@ BRAIN_W = {"trend": 35, "options": 25, "walls": 15, "fills": 15, "whales": 10}
 BRAIN_FRESH_DAYS = 10     # a downtrend start counts this long
 BRAIN_FILE = STATE_DIR / "brain.json"
 BRAIN_KEEP_DAYS = 365
-BRAIN_EVERY = 900
+BRAIN_EVERY = 300
+BRAIN_FINE_DAYS = 7       # older readings are thinned to one per 15 minutes
 BRAIN = read_state(BRAIN_FILE, dict, {})  # coin -> [[t, score, trend, options, walls, fills, whales, px]]
 _brain_walls = {}   # coin -> (time, smoothed imbalance)
 _brain_cache = {}   # coin -> (time, result)
@@ -2728,8 +2729,8 @@ def _down_start(candles, ema_len=50, lookback=50, thresh=0.70):
     return now, i
 
 
-async def _brain_trend(session, coin, px, bg):
-    c4 = closed_only(await get_candles(session, coin, "4h", background=bg))
+async def _brain_trend(session, coin, px):
+    c4 = closed_only(await get_candles(session, coin, "4h"))
     if not c4:  # unknown, not "no trend": the missing points could fire an alert
         raise RuntimeError("no 4h candles")
     state, i = _down_start(c4)
@@ -2746,7 +2747,7 @@ async def _brain_trend(session, coin, px, bg):
     txt = f"4h downtrend started {ago} ago at {_px_text(start)}, price {move:+.1f}% since"
     if days > BRAIN_FRESH_DAYS:
         return 0.2, txt + " (old signal)"
-    d1 = closed_only(await get_candles(session, coin, "1d", background=bg))[-15:]
+    d1 = closed_only(await get_candles(session, coin, "1d"))[-15:]
     if not d1:
         raise RuntimeError("no daily candles")
     if len(d1) == 15:
@@ -2823,13 +2824,18 @@ def _brain_whales(coin):
     return _clip((b - s) / (b + s) / 0.5), f"last 24h: whales bought {_money(b)}, sold {_money(s)}"
 
 
-async def compute_brain(session, coin, bg=False):
+def _brain_pts(k, v):
+    """Points from the saved (2-decimal) value, so the history adds up exactly."""
+    return None if v is None else round(round(v, 2) * BRAIN_W[k])
+
+
+async def compute_brain(session, coin):
     px, walls, wtxt = await _brain_book(session, coin)
-    got = {"trend": await _brain_trend(session, coin, px, bg),
+    got = {"trend": await _brain_trend(session, coin, px),
            "options": await _brain_options(coin, px),
            "walls": (walls, wtxt), "fills": _brain_fills(coin), "whales": _brain_whales(coin)}
     parts = [{"k": k, "v": None if v is None else round(v, 2), "max": BRAIN_W[k],
-              "pts": 0 if v is None else round(v * BRAIN_W[k]), "txt": txt}
+              "pts": _brain_pts(k, v) or 0, "txt": txt}
              for k, (v, txt) in got.items()]
     score = sum(p["pts"] for p in parts)
     setup = (got["trend"][0] or 0) >= 0.6
@@ -2839,12 +2845,12 @@ async def compute_brain(session, coin, bg=False):
             "setup": setup, "parts": parts}
 
 
-async def brain_now(session, coin, max_age=5, bg=False):
+async def brain_now(session, coin, max_age=5):
     """Shared by the page and the alerts, so both see the same number."""
     async with _brain_locks.setdefault(coin, asyncio.Lock()):
         ent = _brain_cache.get(coin)
         if not ent or time.time() - ent[0] > max_age:
-            ent = _brain_cache[coin] = (time.time(), await compute_brain(session, coin, bg))
+            ent = _brain_cache[coin] = (time.time(), await compute_brain(session, coin))
         return ent[1]
 
 
@@ -2941,24 +2947,50 @@ async def api_brain_alerts(request):
 
 
 async def api_brain_history(request):
-    """[[time, score], ...] of the saved readings, every 15 minutes."""
-    return web.json_response([r[:2] for r in BRAIN.get(request.query.get("coin", ""), [])])
+    """[[time, score], ...] of the saved readings. With ?days=N, that period as
+    [time, score, price, [points per tool or null]], at most ~1,500 rows."""
+    rows = BRAIN.get(request.query.get("coin", ""), [])
+    if "days" not in request.query:
+        return web.json_response([r[:2] for r in rows])
+    since = time.time() - max(1, min(BRAIN_KEEP_DAYS, _f(request.query["days"]) or 1)) * 86400
+    use = [r for r in rows if r[0] >= since]
+    step = max(1, math.ceil(len(use) / 1500))
+    use = use[::-1][::step][::-1]  # counted from the end, so the newest stays
+    return web.json_response({
+        "since": rows[0][0] if rows else None,
+        "rows": [[r[0], r[1], r[7], [_brain_pts(k, v) for k, v in zip(BRAIN_W, r[2:7])]] for r in use]})
+
+
+def _brain_thin(rows, now):
+    """Drop readings past the keep limit; one per 15 minutes once a week old."""
+    keep, last = [], None
+    for r in rows:
+        slot = r[0] // 900
+        if r[0] < now - BRAIN_KEEP_DAYS * 86400 or (r[0] < now - BRAIN_FINE_DAYS * 86400 and slot == last):
+            continue
+        keep.append(r)
+        last = slot
+    return keep
 
 
 async def brain_loop(app):
-    """Save a reading of SPX and NDX every 15 minutes, page open or not."""
+    """Save a reading every 5 minutes, page open or not: SPX, NDX and any
+    market with a Brain alert."""
     await asyncio.sleep(60)
     while True:
-        for coin in OPT_DAILY:
+        for coin in dict.fromkeys([*OPT_DAILY, *(a["coin"] for a in SETTINGS.get("brain_alerts") or [])]):
             try:
-                r = await compute_brain(app["session"], coin, bg=True)
+                # low priority, and outside brain_now: its lock would make the
+                # page and the alerts wait too
+                for tf in ("4h", "1d"):
+                    await get_candles(app["session"], coin, tf, background=True)
+                r = await brain_now(app["session"], coin, max_age=20)
             except Exception as e:
                 print("brain_loop error", coin, type(e).__name__, e)
                 continue
             rows = BRAIN.setdefault(coin, [])
-            rows.append([r["t"], r["score"], *[p["v"] for p in r["parts"]], round(r["px"], 2)])
-            cut = time.time() - BRAIN_KEEP_DAYS * 86400
-            BRAIN[coin] = [x for x in rows if x[0] >= cut]
+            rows.append([r["t"], r["score"], *[p["v"] for p in r["parts"]], round(r["px"], 6)])
+            BRAIN[coin] = _brain_thin(rows, time.time())
         try:
             text = json.dumps(BRAIN, separators=(",", ":"))
             await asyncio.to_thread(write_text_safe, BRAIN_FILE, text)
