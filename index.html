@@ -315,6 +315,7 @@
     <option value="week">Friday (weekly)</option>
     <option value="month">Monthly (3rd Friday)</option>
   </select>
+  <label id="opQqqRow" style="display:none;margin-top:8px"><input type="checkbox" id="opQqq" style="width:auto;margin:0 6px 0 0;vertical-align:middle">Also show QQQ levels, converted to this chart</label>
   <div class="mut" style="margin-top:6px;font-size:10px">max pain · call/put walls · gamma flip — drawn as levels you can arm 🔔 · monthly = biggest open interest, most structural</div>
   <button class="go" id="opGo">Show levels</button>
 </div>
@@ -608,22 +609,37 @@ let _toastT;function toast(m){const t=document.getElementById("toast");t.textCon
 /* one panel at a time; tap outside / Esc closes */
 function closePops(){document.querySelectorAll(".pop.on").forEach(p=>p.classList.remove("on"));}
 function openOnly(id){const p=document.getElementById(id);const was=p.classList.contains("on");closePops();if(!was)p.classList.add("on");return !was;}
+const NDX_COIN="xyz:XYZ100";  // the only chart that can also show QQQ option levels
 async function drawOptionLevels(){
+  const c0=coin;  // the chart may be switched while data loads
   const existing=levels.filter(l=>l.coin===coin&&(l.note||"").startsWith("📌"));
   if(existing.length){for(const l of existing)await del(l.id);toast("option levels removed");return;}  // toggle off
   const exp=(localStorage.opExp&&["near","week","month"].includes(localStorage.opExp))?localStorage.opExp:"near";
   toast("loading option levels…");
   try{
-    const d=await(await fetch(`/api/optionlevels?coin=${encodeURIComponent(coin)}&exp=${exp}`)).json();
+    const url=`/api/optionlevels?coin=${encodeURIComponent(c0)}&exp=${exp}`;
+    const d=await(await fetch(url)).json();
     if(d.error){toast(d.error);return;}
-    const mk=async(price,note,color)=>{if(price==null)return;const l=await(await fetch("/api/levels",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({coin,price,direction:"cross",alert_enabled:false,note,color})})).json();levels.push(l);draw(l);};
+    const mk=async(price,note,color)=>{if(price==null)return;const l=await(await fetch("/api/levels",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({coin:c0,price,direction:"cross",alert_enabled:false,note,color})})).json();levels.push(l);if(coin===c0)draw(l);};
     await mk(d.put_wall,`📌 Put Wall ${d.expiry}`,"#26a69a");
     await mk(d.gamma_flip,`📌 Gamma Flip ${d.expiry}`,"#3b82f6");
     await mk(d.max_pain,`📌 Max Pain ${d.expiry}`,"#f5a623");
     await mk(d.call_wall,`📌 Call Wall ${d.expiry}`,"#ef5350");
+    let qq="";
+    if(c0===NDX_COIN&&localStorage.opQqq!=="0"){
+      const q=await fetch(url+"&src=qqq").then(r=>r.json()).catch(()=>({error:"couldn't load"}));
+      if(q.error)qq=` · ⚠️ QQQ: ${q.error}`;
+      else{
+        await mk(q.put_wall,`📌 QQQ Put Wall ${q.expiry}`,"#8fd3cc");
+        await mk(q.gamma_flip,`📌 QQQ Gamma Flip ${q.expiry}`,"#93bdfb");
+        await mk(q.max_pain,`📌 QQQ Max Pain ${q.expiry}`,"#fbd59a");
+        await mk(q.call_wall,`📌 QQQ Call Wall ${q.expiry}`,"#f7b0ae");
+        qq=" + QQQ (lighter lines)";
+      }
+    }
     renderAlerts();
     const g=d.net_gex!=null?` · GEX ${d.net_gex}M ${d.net_gex>=0?"🟢 long-γ":"🔴 short-γ"}`:"";
-    toast(d.stale?`⚠️ ${d.stale} Showing saved data from ${d.data_date}.`:`${d.underlying} ${d.expiry} · data from ${d.data_date} · tap 🔔 in alerts to arm${g}`);
+    toast(d.stale?`⚠️ ${d.stale} Showing saved data from ${d.data_date}.${qq}`:`${d.underlying} ${d.expiry}${qq} · data from ${d.data_date} · tap 🔔 in alerts to arm${g}`);
   }catch(e){toast("couldn't load option levels");}
 }
 
@@ -1015,9 +1031,11 @@ function init(){mkChart();fillTypes();chips();
   document.getElementById("opBtn").onclick=()=>{
     if(levels.some(l=>l.coin===coin&&(l.note||"").startsWith("📌"))){drawOptionLevels();return;}  // toggle off
     const s=document.getElementById("opExp");if(localStorage.opExp)s.value=localStorage.opExp;
+    document.getElementById("opQqqRow").style.display=coin===NDX_COIN?"block":"none";
+    document.getElementById("opQqq").checked=localStorage.opQqq!=="0";
     openOnly("opPop");
   };
-  document.getElementById("opGo").onclick=()=>{try{localStorage.opExp=document.getElementById("opExp").value;}catch(e){}document.getElementById("opPop").classList.remove("on");drawOptionLevels();};
+  document.getElementById("opGo").onclick=()=>{try{localStorage.opExp=document.getElementById("opExp").value;if(coin===NDX_COIN)localStorage.opQqq=document.getElementById("opQqq").checked?"1":"0";}catch(e){}document.getElementById("opPop").classList.remove("on");drawOptionLevels();};
   document.getElementById("opHistBtn").onclick=toggleHistory;
   document.getElementById("obBtn").onclick=toggleOrderbookWalls;
   const obParams=()=>{const v=parseFloat(document.getElementById("obMin").value);return {mn:isNaN(v)?1000000:Math.max(0,v),agg:+document.getElementById("obAgg").value||3};};

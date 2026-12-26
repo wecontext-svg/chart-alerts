@@ -651,6 +651,29 @@ async def compute_option_levels(session, coin, mode="near"):
     return dict(res, stale=err) if err else res
 
 
+async def compute_qqq_on_ndx(session, mode="near"):
+    """QQQ option levels converted to the Nasdaq-100 index scale, so they can
+    be drawn on XYZ100. The ratio is NDX close / QQQ close of the SAME session;
+    across different days it would include that day's market move."""
+    ndx, err = await get_chain(session, "NDX")
+    if not ndx:
+        return {"error": f"QQQ levels need NDX data first. {err}"}
+    qqq, qerr = await get_chain(session, "QQQ")
+    if not qqq:
+        return {"error": qerr}
+    if qqq["date"] != ndx["date"] or not (ndx["spot"] and qqq["spot"]):
+        return {"error": qerr or err or "QQQ and NDX data are from different days. Try again later."}
+    res = await levels_from_chain(qqq, mode)
+    if res.get("error"):
+        return res
+    ratio = ndx["spot"] / qqq["spot"]
+    res = dict(res, ratio=round(ratio, 4), spot=ndx["spot"])
+    for k in ("max_pain", "call_wall", "put_wall", "gamma_flip"):
+        if res[k] is not None:
+            res[k] = round(res[k] * ratio, 2)
+    return dict(res, stale=qerr or err) if (qerr or err) else res
+
+
 async def levels_from_chain(chain, mode):
     """Memoised, and computed off the event loop: an index chain has ~30,000
     contracts, which would stall alerts for seconds."""
@@ -756,11 +779,15 @@ def _wall_levels(chain, mode, today):
 async def api_option_levels(request):
     """Live button: compute levels for a chosen expiry (?exp=near|week|month).
     Only 'near' snapshots feed the 📈 daily history (keeps the series apples-
-    to-apples)."""
+    to-apples). ?src=qqq = QQQ levels on the Nasdaq-100 chart, not recorded."""
     coin = request.query.get("coin", "")
     mode = request.query.get("exp", "near")
     if mode not in ("near", "week", "month"):
         mode = "near"
+    if request.query.get("src") == "qqq":
+        if coin != "xyz:XYZ100":
+            return web.json_response({"error": "QQQ levels are only for the Nasdaq-100 chart."})
+        return web.json_response(await compute_qqq_on_ndx(request.app["session"], mode))
     res = await compute_option_levels(request.app["session"], coin, mode=mode)
     if mode == "near" and not res.get("stale"):
         record_opt_snapshot(coin, res)
