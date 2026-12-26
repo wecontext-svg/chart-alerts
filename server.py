@@ -228,7 +228,18 @@ def save_levels(levels):
     write_text_safe(LEVELS_FILE, json.dumps(levels, indent=2))
 
 
-LEVELS = load_levels()
+def drop_long_setups(levels):
+    """The one-tap "Long setup" alert was retired at the owner's request, so
+    saved ones are deleted at startup. Other score alerts are kept."""
+    kept = [l for l in levels
+            if not (l.get("kind") == "score" and l.get("note") == "🟢 LONG setup")]
+    if len(kept) != len(levels):
+        print(f"removed {len(levels) - len(kept)} Long setup alert(s)")
+        save_levels(kept)
+    return kept
+
+
+LEVELS = drop_long_setups(load_levels())
 
 SETTINGS_FILE = STATE_DIR / "settings.json"
 
@@ -284,7 +295,12 @@ def load_outbox():
         _set_aside(old)
         data = [m for m in data if not isinstance(m, str)]
         write_text_safe(OUTBOX_FILE, json.dumps(data))
-    return data
+    # unsent messages of the retired Long setup alert and daily LONG scan
+    kept = [m for m in data
+            if "🟢 LONG setup" not in m["text"] and "<b>LONG scan</b>" not in m["text"]]
+    if len(kept) != len(data):
+        write_text_safe(OUTBOX_FILE, json.dumps(kept))
+    return kept
 
 
 PENDING = load_outbox()
@@ -2552,20 +2568,7 @@ async def alert_loop(app):
 
 
 # ---------- market scanner (📋) ----------
-# Runs the clean-core LONG checklist across the busiest coins so setups find
-# YOU — on demand via /api/scan, and once a day as a Telegram digest.
-SCAN_HOUR_UTC = os.environ.get("SCAN_HOUR_UTC", "13:00")  # ~pre-US-open
-SCAN_TOP_N = int(os.environ.get("SCAN_TOP_N", "20"))
-
-
-def _scan_minute():
-    try:
-        h, m = SCAN_HOUR_UTC.split(":")
-        return int(h) * 60 + int(m)
-    except Exception:
-        return 13 * 60
-
-
+# On-demand trend filter across the busiest coins, via /api/scan.
 async def _top_coins(session, top_n):
     """[(vol, coin, asset_ctx)] for the busiest coins, or None on failure.
     One retry after 2s — rapid scans can trip HL's rate limit briefly."""
@@ -2592,26 +2595,6 @@ async def _top_coins(session, top_n):
         rows.append((vol, a["name"], ctxarr[i]))
     rows.sort(key=lambda x: -x[0])
     return rows[:top_n]
-
-
-async def scan_setups(session, top_n=12):
-    """Score the clean-core checklist for the top_n coins by 24h volume.
-    Returns sorted [(score, coin, px, misses)] or None on market-data failure."""
-    rows = await _top_coins(session, top_n)
-    if rows is None:
-        return None
-    out = []
-    for _vol, name, c in rows:
-        cx = {"px": _f(c.get("markPx")), "funding": _f(c.get("funding")) or 0.0,
-              "oi": _f(c.get("openInterest")) or 0.0}
-        why = await snapshot_why(session, name, cx, background=True)
-        if why:
-            score = sum(1 for w in why if w.startswith("✔"))
-            out.append((score, name, cx["px"],
-                        [w[2:] for w in why if w.startswith("✘")]))
-        await asyncio.sleep(0.25)  # be gentle on the API
-    out.sort(key=lambda x: -x[0])
-    return out
 
 
 def _trend_state(closes, ema_len=50, lookback=50, thresh=0.70):
@@ -2660,67 +2643,23 @@ async def scan_trend(session, top_n, tf, mode):
     return out
 
 
-def format_scan(results, top_n):
-    lines = [f"📋 <b>LONG scan</b> — clean-core checklist, top {top_n} by volume"]
-    shown = 0
-    for score, name, px, misses in results:
-        if score >= 4 and shown < 8:
-            icon = "🟢" if score >= 5 else "🟡"
-            miss = f" — needs: {esc(', '.join(misses))}" if misses else ""
-            lines.append(f"{icon} <b>{name.split(':')[-1]}</b> {score}/6 @ {_px_text(px)}{miss}")
-            shown += 1
-    if not shown:
-        best = results[0] if results else None
-        lines.append("nothing ≥4/6 right now"
-                     + (f" (best: {best[1].split(':')[-1]} {best[0]}/6)" if best else ""))
-    return "\n".join(lines)
-
-
 async def api_scan(request):
     """📋 on-demand scan for the UI, with a user-picked filter.
-    ?n=3-25 top-volume coins · ?mode=score|up|down|notrend|trend · ?tf=1h|4h|1d"""
+    ?n=3-25 top-volume coins · ?mode=down|up|notrend|trend · ?tf=1h|4h|1d"""
     try:
         n = max(3, min(25, int(request.query.get("n", 12))))
     except Exception:
         n = 12
-    mode = request.query.get("mode", "score")
+    mode = request.query.get("mode", "down")
     tf = request.query.get("tf", "4h")
     if tf not in ("1h", "4h", "1d", "1w"):
         tf = "4h"
-    if mode == "score":
-        results = await scan_setups(request.app["session"], n)
-        if results is None:
-            return web.json_response({"error": "market data unavailable"}, status=502)
-        return web.json_response({"mode": "score", "results": [
-            {"coin": nm, "score": s, "px": px, "misses": ms}
-            for s, nm, px, ms in results]})
     if mode not in ("up", "down", "notrend", "trend"):
         return web.json_response({"error": f"unknown mode {mode}"}, status=400)
     results = await scan_trend(request.app["session"], n, tf, mode)
     if results is None:
         return web.json_response({"error": "market data unavailable"}, status=502)
     return web.json_response({"mode": mode, "tf": tf, "scanned": n, "results": results})
-
-
-async def daily_scan_loop(app):
-    """One Telegram digest per day at SCAN_HOUR_UTC (durable via the outbox).
-    Marks the day done even when muted so unmuting doesn't flood."""
-    session = app["session"]
-    while True:
-        try:
-            now = dt.datetime.now(dt.timezone.utc)
-            if now.hour * 60 + now.minute >= _scan_minute():
-                today = now.date().isoformat()
-                if SETTINGS.get("last_scan") != today:
-                    results = await scan_setups(session, SCAN_TOP_N)
-                    if results is not None:
-                        if not muted():
-                            queue_message(format_scan(results, SCAN_TOP_N))
-                        SETTINGS["last_scan"] = today
-                        save_settings()
-        except Exception as e:
-            print("daily_scan_loop error", e)
-        await asyncio.sleep(600)
 
 
 async def option_history_loop(app):
@@ -2747,6 +2686,285 @@ async def option_history_loop(app):
         except Exception as e:
             print("option_history_loop error", e)
         await asyncio.sleep(900)  # re-check every 15 min so it fires promptly
+
+
+# ---------- 🧠 Brain: every tool on the chart in one reading ----------
+# -100..+100: do the tools favour buying here? It follows the owner's method,
+# which buys when the 4h trend turns DOWN, so a fresh 4h downtrend adds points.
+# Weights are a judgement in the owner's order of importance, not a fitted or
+# tested model: walls, fills and whales have no past data to test on. SPX and
+# NDX readings are saved so that it can be tested later.
+BRAIN_W = {"trend": 35, "options": 25, "walls": 15, "fills": 15, "whales": 10}
+BRAIN_FRESH_DAYS = 10     # a downtrend start counts this long
+BRAIN_FILE = STATE_DIR / "brain.json"
+BRAIN_KEEP_DAYS = 365
+BRAIN_EVERY = 900
+BRAIN = read_state(BRAIN_FILE, dict, {})  # coin -> [[t, score, trend, options, walls, fills, whales, px]]
+_brain_walls = {}   # coin -> (time, smoothed imbalance)
+_brain_cache = {}   # coin -> (time, result)
+_brain_locks = {}
+
+
+def _clip(v):
+    return max(-1.0, min(1.0, v))
+
+
+def _down_start(candles, ema_len=50, lookback=50, thresh=0.70):
+    """(state now, index of the candle where the present state began)."""
+    closes = [c["c"] for c in candles]
+    n = len(closes)
+    if n < ema_len + lookback + 1:
+        return None, None
+    ev = _ema_series(closes, ema_len)
+    side = [0 if e is None or c == e else 1 if c > e else -1 for c, e in zip(closes, ev)]
+
+    def state(i):
+        w = side[i - lookback + 1:i + 1]
+        return ("up" if w.count(1) / lookback > thresh
+                else "down" if w.count(-1) / lookback > thresh else "none")
+    now, i = state(n - 1), n - 1
+    while i > ema_len + lookback and state(i - 1) == now:
+        i -= 1
+    return now, i
+
+
+async def _brain_trend(session, coin, px, bg):
+    c4 = closed_only(await get_candles(session, coin, "4h", background=bg))
+    if not c4:  # unknown, not "no trend": the missing points could fire an alert
+        raise RuntimeError("no 4h candles")
+    state, i = _down_start(c4)
+    if state is None:
+        return None, "not enough 4h candles yet"
+    if state == "up":
+        return 0.0, "4h uptrend: no downtrend entry now"
+    if state == "none":
+        return 0.0, "no 4h trend: no downtrend entry now"
+    start = c4[i]["c"]
+    days = (time.time() - (c4[i]["t"] / 1000 + 14400)) / 86400
+    move = (px - start) / start * 100
+    ago = f"{days * 24:.0f}h" if days < 2 else f"{days:.0f} days"
+    txt = f"4h downtrend started {ago} ago at {_px_text(start)}, price {move:+.1f}% since"
+    if days > BRAIN_FRESH_DAYS:
+        return 0.2, txt + " (old signal)"
+    d1 = closed_only(await get_candles(session, coin, "1d", background=bg))[-15:]
+    if not d1:
+        raise RuntimeError("no daily candles")
+    if len(d1) == 15:
+        rng = sum(max(b["h"], a["c"]) - min(b["l"], a["c"]) for a, b in zip(d1, d1[1:])) / 14
+        if px <= start - rng:
+            return 1.0, txt + ", a full average day's range lower"
+    return 0.6, txt
+
+
+async def _brain_options(coin, px):
+    """Saved option data only, so this never spends download credits."""
+    res = await get_option_levels_cached(coin)
+    if res.get("error"):
+        return None, "no recent option data (load 📌 Options)"
+    lv = [(_OPT_NAMES[k], res[k]) for k in _OPT_NAMES if res.get(k)]
+    if coin == "xyz:XYZ100":
+        ndx, qqq = await load_chain("NDX"), await load_chain("QQQ")
+        if ndx and qqq and ndx["date"] == qqq["date"] and ndx["spot"] and qqq["spot"]:
+            q = await levels_from_chain(qqq, "near")
+            lv += [("QQQ " + _OPT_NAMES[k], q[k] * ndx["spot"] / qqq["spot"])
+                   for k in _OPT_NAMES if q.get(k)]
+    lv = [(n, p) for n, p in lv if abs(p - px) / px <= 0.05]
+    below = max((x for x in lv if x[1] < px), key=lambda x: x[1], default=None)
+    above = min((x for x in lv if x[1] >= px), key=lambda x: x[1], default=None)
+
+    def say(x):
+        return f"{x[0]} {_px_text(x[1])} ({(x[1] - px) / px * 100:+.1f}%)"
+    if below and above:
+        up, dn = above[1] - px, px - below[1]
+        return _clip((up - dn) / (up + dn)), f"support {say(below)}, resistance {say(above)}"
+    if below:
+        return 0.0, f"support {say(below)}, no level close above"
+    if above:
+        return 0.0, f"resistance {say(above)}, no level close below"
+    return 0.0, "no option level within 5% of price"
+
+
+async def _brain_book(session, coin):
+    """(price, imbalance of waiting orders within 1%), smoothed over ~2 minutes
+    because orders come and go every second."""
+    for ns in (4, 3, 2):
+        bid, ask, book = await get_mid_and_book(session, coin, ns)
+        mid = (bid + ask) / 2
+        if min(mid - book["bids"][-1]["lo"], book["asks"][-1]["hi"] - mid) / mid >= 0.01:
+            break
+    b, a = _band_sum(book["bids"], mid, 1, "bids"), _band_sum(book["asks"], mid, 1, "asks")
+    if b + a <= 0:
+        return mid, None, "order book is empty"
+    raw, now = (b - a) / (b + a), time.time()
+    t0, old = _brain_walls.get(coin, (0, raw))
+    k = 1.0 if now - t0 > 600 else 1 - math.exp(-(now - t0) / 120)
+    val = old + (raw - old) * k
+    _brain_walls[coin] = (now, val)
+    return mid, _clip(val / 0.4), f"within 1%: {_money(b)} waiting to buy, {_money(a)} to sell"
+
+
+def _brain_fills(coin):
+    now = time.time()
+    use = [z for t, z in FLOW.get(coin, {}).items() if t >= now - 4 * 3600]
+    b = sum(v[0] for z in use for v in z.values())
+    s = sum(v[1] for z in use for v in z.values())
+    if len(use) < 6 or b + s <= 0:
+        return None, "fewer than 30 minutes of trades recorded"
+    return _clip((b - s) / (b + s) / 0.25), f"last 4h: {100 * b / (b + s):.0f}% aggressive buying of {_money(b + s)}"
+
+
+def _brain_whales(coin):
+    since = (time.time() - 86400) * 1000
+    use = [w for w in WHALES.get(coin, []) if w["t"] >= since and w["ntl"] >= WHALE_BIG_USD]
+    b = sum(w["ntl"] for w in use if w["side"] == "B")
+    s = sum(w["ntl"] for w in use if w["side"] == "A")
+    if len(use) < 3:
+        return None, "fewer than 3 whale entries in 24h"
+    return _clip((b - s) / (b + s) / 0.5), f"last 24h: whales bought {_money(b)}, sold {_money(s)}"
+
+
+async def compute_brain(session, coin, bg=False):
+    px, walls, wtxt = await _brain_book(session, coin)
+    got = {"trend": await _brain_trend(session, coin, px, bg),
+           "options": await _brain_options(coin, px),
+           "walls": (walls, wtxt), "fills": _brain_fills(coin), "whales": _brain_whales(coin)}
+    parts = [{"k": k, "v": None if v is None else round(v, 2), "max": BRAIN_W[k],
+              "pts": 0 if v is None else round(v * BRAIN_W[k]), "txt": txt}
+             for k, (v, txt) in got.items()]
+    score = sum(p["pts"] for p in parts)
+    setup = (got["trend"][0] or 0) >= 0.6
+    label = ("Buy zone" if score >= 40 and setup else "Leans buy" if score >= 15
+             else "Mixed" if score > -15 else "Leans sell" if score > -40 else "Sell pressure")
+    return {"coin": coin, "t": int(time.time()), "px": px, "score": score, "label": label,
+            "setup": setup, "parts": parts}
+
+
+async def brain_now(session, coin, max_age=5, bg=False):
+    """Shared by the page and the alerts, so both see the same number."""
+    async with _brain_locks.setdefault(coin, asyncio.Lock()):
+        ent = _brain_cache.get(coin)
+        if not ent or time.time() - ent[0] > max_age:
+            ent = _brain_cache[coin] = (time.time(), await compute_brain(session, coin, bg))
+        return ent[1]
+
+
+async def api_brain(request):
+    coin = request.query.get("coin", "")
+    if not re.fullmatch(r"[\w:.-]{1,40}", coin):
+        return web.json_response({"error": "unknown market"}, status=400)
+    try:
+        return web.json_response(await brain_now(request.app["session"], coin))
+    except Exception as e:
+        print("brain error", coin, type(e).__name__, e)
+        return web.json_response({"error": "Live data isn't answering right now."}, status=502)
+
+
+# Telegram when the Brain number reaches a chosen value. Saved in settings.json
+# as {id, coin, op: "up"/"down", value, armed}.
+BRAIN_ALERT_EVERY = 30
+BRAIN_REARM = 5          # points it must move back before it can fire again
+BRAIN_ALERTS_MAX = 40
+_brain_hits = {}         # alert id -> checks in a row at or past the value
+
+
+def brain_alert_check(a, score):
+    """True when the alert should fire. It needs two checks in a row, because
+    waiting orders can jump for a moment, and then waits for the number to move
+    back before it can fire again."""
+    past = score - a["value"] if a["op"] == "up" else a["value"] - score
+    if past < 0:
+        _brain_hits.pop(a["id"], None)
+        if past <= -BRAIN_REARM:
+            a["armed"] = True
+        return False
+    if not a["armed"]:
+        return False
+    _brain_hits[a["id"]] = _brain_hits.get(a["id"], 0) + 1
+    if _brain_hits[a["id"]] < 2:
+        return False
+    _brain_hits.pop(a["id"], None)
+    a["armed"] = False
+    return True
+
+
+def format_brain_alert(a, r):
+    rows = "\n".join(f"{p['k']} " + ("no data" if p["v"] is None else f"{p['pts']:+d}")
+                     + f" · {esc(p['txt'])}" for p in r["parts"])
+    way = "rose to" if a["op"] == "up" else "fell to"
+    return (f"🧠 <b>{esc(a['coin'].split(':')[-1])}</b> Brain {way} <b>{r['score']:+d}</b> "
+            f"({esc(r['label'])})\nyour number: {a['value']:+d} · price {_px_text(r['px'])}\n{rows}"
+            + chart_link(a["coin"]))
+
+
+async def brain_alert_loop(app):
+    while True:
+        await asyncio.sleep(BRAIN_ALERT_EVERY)
+        for coin in {a["coin"] for a in SETTINGS.get("brain_alerts") or []}:
+            try:
+                r = await brain_now(app["session"], coin, max_age=20)
+                before = [a["armed"] for a in SETTINGS["brain_alerts"]]
+                for a in SETTINGS["brain_alerts"]:
+                    if a["coin"] == coin and brain_alert_check(a, r["score"]) and not muted():
+                        queue_message(format_brain_alert(a, r))
+                        journal_add(coin, f"🧠 Brain {'≥' if a['op'] == 'up' else '≤'} {a['value']:+d}", r["px"],
+                                    [f"{p['k']} {p['pts']:+d}" for p in r["parts"] if p["v"] is not None])
+                if before != [a["armed"] for a in SETTINGS["brain_alerts"]]:
+                    save_settings()
+            except Exception as e:
+                print("brain alert error", coin, type(e).__name__, e)
+
+
+async def api_brain_alerts(request):
+    """GET -> all; POST {coin, op, value} -> add; DELETE ?id= -> remove."""
+    rows = SETTINGS.setdefault("brain_alerts", [])
+    if request.method == "DELETE":
+        SETTINGS["brain_alerts"] = rows = [a for a in rows if a["id"] != request.query.get("id")]
+        save_settings()
+    elif request.method == "POST":
+        b = await request.json()
+        coin, v = str(b.get("coin") or ""), _f(b.get("value"))
+        if not re.fullmatch(r"[\w:.-]{1,40}", coin) or b.get("op") not in ("up", "down") \
+                or v is None or not -100 <= v <= 100:
+            return web.json_response({"error": "Enter a number from -100 to 100."}, status=400)
+        if len(rows) >= BRAIN_ALERTS_MAX:
+            return web.json_response({"error": f"At most {BRAIN_ALERTS_MAX} Brain alerts."}, status=400)
+        new = {"id": _new_id(), "coin": coin, "op": b["op"], "value": round(v), "armed": True}
+        if not any((a["coin"], a["op"], a["value"]) == (coin, new["op"], new["value"]) for a in rows):
+            try:  # already there: wait for the next time it gets there
+                score = (await brain_now(request.app["session"], coin, max_age=20))["score"]
+                new["armed"] = score < new["value"] if new["op"] == "up" else score > new["value"]
+            except Exception:
+                pass
+            rows.append(new)
+            save_settings()
+    return web.json_response(rows)
+
+
+async def api_brain_history(request):
+    """[[time, score], ...] of the saved readings, every 15 minutes."""
+    return web.json_response([r[:2] for r in BRAIN.get(request.query.get("coin", ""), [])])
+
+
+async def brain_loop(app):
+    """Save a reading of SPX and NDX every 15 minutes, page open or not."""
+    await asyncio.sleep(60)
+    while True:
+        for coin in OPT_DAILY:
+            try:
+                r = await compute_brain(app["session"], coin, bg=True)
+            except Exception as e:
+                print("brain_loop error", coin, type(e).__name__, e)
+                continue
+            rows = BRAIN.setdefault(coin, [])
+            rows.append([r["t"], r["score"], *[p["v"] for p in r["parts"]], round(r["px"], 2)])
+            cut = time.time() - BRAIN_KEEP_DAYS * 86400
+            BRAIN[coin] = [x for x in rows if x[0] >= cut]
+        try:
+            text = json.dumps(BRAIN, separators=(",", ":"))
+            await asyncio.to_thread(write_text_safe, BRAIN_FILE, text)
+        except Exception as e:
+            print("brain_loop error", type(e).__name__, e)
+        await asyncio.sleep(BRAIN_EVERY)
 
 
 # ---------- app wiring ----------
@@ -2787,19 +3005,21 @@ async def on_startup(app):
                                    timeout=ClientTimeout(total=12))
     app["alert_task"] = asyncio.create_task(alert_loop(app))
     app["opthist_task"] = asyncio.create_task(option_history_loop(app))
-    app["scan_task"] = asyncio.create_task(daily_scan_loop(app))
     app["whale_task"] = asyncio.create_task(whale_ws_loop(app))
     app["tick_task"] = asyncio.create_task(stream_tick_loop(app))
     app["outbox_task"] = asyncio.create_task(outbox_loop(app))
+    app["brain_task"] = asyncio.create_task(brain_loop(app))
+    app["brain_alert_task"] = asyncio.create_task(brain_alert_loop(app))
 
 
 async def on_cleanup(app):
     app["alert_task"].cancel()
     app["opthist_task"].cancel()
-    app["scan_task"].cancel()
     app["whale_task"].cancel()
     app["tick_task"].cancel()
     app["outbox_task"].cancel()
+    app["brain_task"].cancel()
+    app["brain_alert_task"].cancel()
     save_stream_state()
     save_journal()
     await app["session"].close()
@@ -2836,6 +3056,11 @@ def make_app():
         web.get("/api/scorezone", api_score_zone),
         web.get("/api/scan", api_scan),
         web.get("/api/health", api_health),
+        web.get("/api/brain", api_brain),
+        web.get("/api/brainhistory", api_brain_history),
+        web.get("/api/brainalerts", api_brain_alerts),
+        web.post("/api/brainalerts", api_brain_alerts),
+        web.delete("/api/brainalerts", api_brain_alerts),
         web.post("/api/oldmessages", api_old_messages),
     ])
     app.on_startup.append(on_startup)
