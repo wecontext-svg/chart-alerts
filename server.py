@@ -12,9 +12,10 @@ always-on host it alerts 24/7 whether or not the chart tab is open.
 Run:  TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... python3 server.py
 Open: http://127.0.0.1:8000
 """
-import asyncio, json, math, os, re, ssl, time
+import asyncio, collections, hashlib, hmac, html, json, math, os, re, ssl, time
 import datetime as dt
 from pathlib import Path
+from urllib.parse import quote
 from aiohttp import web, ClientSession, TCPConnector, ClientTimeout, WSMsgType
 
 
@@ -68,9 +69,96 @@ OPT_DAILY = ("xyz:SP500", "xyz:XYZ100")
 
 levels_lock = asyncio.Lock()
 
+# ---------- safe state files ----------
+# Every save goes to a temp file that then replaces the real one, so a crash
+# mid-save can't leave half a file. The small, hard-to-recreate files are also
+# copied once a day to STATE_DIR/backups (last 14 days). A file that can't be
+# read is kept next to the original and the newest good backup is used.
+BACKUP_DIR = STATE_DIR / "backups"
+BACKUP_FILES = ("levels.json", "settings.json", "indicators.json",
+                "journal.json", "option_history.json")
+BACKUP_KEEP = 14
+
+
+def write_text_safe(path, text):
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def read_state(path, kind, default):
+    """Load a JSON state file; fall back to the newest readable backup."""
+    if not path.exists():
+        return default
+    try:
+        d = json.loads(path.read_text())
+        if isinstance(d, kind):
+            return d
+        raise ValueError("unexpected content")
+    except Exception as e:
+        print("state file unreadable", path.name, e)
+    try:
+        os.replace(path, path.with_name(f"{path.name}.unreadable-{int(time.time())}"))
+    except Exception as e:
+        print("couldn't set aside", path.name, e)
+    for b in sorted(BACKUP_DIR.glob(f"*/{path.name}"), reverse=True):
+        try:
+            d = json.loads(b.read_text())
+            if isinstance(d, kind):
+                print("restored", path.name, "from backup", b.parent.name)
+                write_text_safe(path, json.dumps(d))
+                return d
+        except Exception:
+            continue
+    return default
+
+
+def daily_backup():
+    day = BACKUP_DIR / dt.datetime.now(dt.timezone.utc).date().isoformat()
+    if day.exists():
+        return
+    day.mkdir(parents=True)
+    for name in BACKUP_FILES:
+        f = STATE_DIR / name
+        if f.exists():
+            write_text_safe(day / name, f.read_text())
+    for old in sorted(p for p in BACKUP_DIR.iterdir() if p.is_dir())[:-BACKUP_KEEP]:
+        for f in old.iterdir():
+            f.unlink()
+        old.rmdir()
+
+
+# ---------- Hyperliquid requests ----------
+# Hyperliquid allows 1200 "weight" a minute per IP address. Staying below it
+# matters: refused requests are what used to cause false alerts.
+HL_WEIGHT = {"l2Book": 2}
+_hl_used = collections.deque()  # (time, weight) of the last minute
+
+
+async def hl_info(session, body, background=False):
+    """POST to the info API within the weight budget. Raises on any failure, so
+    callers can tell "no data" from "request failed". background=True leaves
+    room for alerts."""
+    w = HL_WEIGHT.get(body.get("type"), 26)  # 20 + size surcharge on candles
+    cap = 700 if background else 1100
+    while True:
+        now = time.monotonic()
+        while _hl_used and now - _hl_used[0][0] > 60:
+            _hl_used.popleft()
+        if sum(x for _, x in _hl_used) + w <= cap:
+            break
+        await asyncio.sleep(0.5)
+    _hl_used.append((now, w))
+    async with session.post(HL_INFO, json=body) as r:
+        if r.status != 200:
+            raise RuntimeError(f"Hyperliquid answered {r.status}")
+        return await r.json()
+
 
 def _auth_token():
-    import hashlib
     return hashlib.sha256(("hlchart:" + APP_PASSWORD).encode()).hexdigest()[:32]
 
 
@@ -90,9 +178,22 @@ padding:10px;cursor:pointer;font:inherit}.e{color:#ef5350;font-size:12px;margin-
 async def auth_mw(request, handler):
     if not APP_PASSWORD or request.path == "/login":
         return await handler(request)
-    if request.cookies.get("auth") == _auth_token():
+    if hmac.compare_digest(request.cookies.get("auth", ""), _auth_token()):
         return await handler(request)
+    if request.path.startswith("/api/"):  # the page sends you to /login on 401
+        return web.json_response({"error": "signed out"}, status=401)
     raise web.HTTPFound("/login")
+
+
+# Wrong passwords per visitor: 8 in 15 minutes, then wait.
+LOGIN_TRIES, LOGIN_WINDOW = 8, 900
+_login_fails = {}  # visitor address -> [times]
+
+
+def _visitor(request):
+    """The proxy (Coolify) adds the real address as the last X-Forwarded-For."""
+    fwd = request.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
+    return fwd or request.remote or "?"
 
 
 async def login_get(request):
@@ -100,26 +201,31 @@ async def login_get(request):
 
 
 async def login_post(request):
+    now, who = time.time(), _visitor(request)
+    for k in [k for k, v in _login_fails.items() if now - v[-1] > LOGIN_WINDOW]:
+        del _login_fails[k]
+    fails = [t for t in _login_fails.get(who, []) if now - t < LOGIN_WINDOW]
+    if len(fails) >= LOGIN_TRIES:
+        return web.Response(text=LOGIN_HTML.replace(
+            "__ERR__", "Too many wrong passwords. Try again in 15 minutes."),
+            content_type="text/html", status=429)
     data = await request.post()
-    if data.get("password") == APP_PASSWORD:
+    if hmac.compare_digest(str(data.get("password", "")).encode(), APP_PASSWORD.encode()):
+        _login_fails.pop(who, None)
         r = web.HTTPFound("/")
         r.set_cookie("auth", _auth_token(), max_age=2592000, httponly=True, samesite="Lax")
         return r
+    _login_fails[who] = fails + [now]
     return web.Response(text=LOGIN_HTML.replace("__ERR__", "Wrong password"),
                         content_type="text/html")
 
 
 def load_levels():
-    if LEVELS_FILE.exists():
-        try:
-            return json.loads(LEVELS_FILE.read_text())
-        except Exception:
-            return []
-    return []
+    return read_state(LEVELS_FILE, list, [])
 
 
 def save_levels(levels):
-    LEVELS_FILE.write_text(json.dumps(levels, indent=2))
+    write_text_safe(LEVELS_FILE, json.dumps(levels, indent=2))
 
 
 LEVELS = load_levels()
@@ -128,19 +234,14 @@ SETTINGS_FILE = STATE_DIR / "settings.json"
 
 
 def load_settings():
-    if SETTINGS_FILE.exists():
-        try:
-            return json.loads(SETTINGS_FILE.read_text())
-        except Exception:
-            return {}
-    return {}
+    return read_state(SETTINGS_FILE, dict, {})
 
 
 SETTINGS = load_settings()
 
 
 def save_settings():
-    SETTINGS_FILE.write_text(json.dumps(SETTINGS))
+    write_text_safe(SETTINGS_FILE, json.dumps(SETTINGS))
 
 
 def muted():
@@ -153,18 +254,11 @@ INDICATORS_FILE = STATE_DIR / "indicators.json"
 
 
 def load_indicators():
-    if INDICATORS_FILE.exists():
-        try:
-            data = json.loads(INDICATORS_FILE.read_text())
-            if isinstance(data, list):
-                return data
-        except Exception:
-            pass
-    return None
+    return read_state(INDICATORS_FILE, list, None)
 
 
 def save_indicators(inds):
-    INDICATORS_FILE.write_text(json.dumps(inds, indent=2))
+    write_text_safe(INDICATORS_FILE, json.dumps(inds, indent=2))
 
 
 # OUTBOX is a durable queue of alert messages waiting for Telegram confirmation.
@@ -172,24 +266,37 @@ def save_indicators(inds):
 # restart can never silently drop an alert — it's retried every poll until
 # Telegram replies ok:true.
 OUTBOX_FILE = STATE_DIR / "outbox.json"
+OUTBOX_OLD_FILE = STATE_DIR / "outbox_old.json"  # never sent, never deleted
+
+
+def _set_aside(texts):
+    kept = read_state(OUTBOX_OLD_FILE, list, [])
+    write_text_safe(OUTBOX_OLD_FILE, json.dumps((kept + texts)[-500:]))
 
 
 def load_outbox():
-    if OUTBOX_FILE.exists():
-        try:
-            data = json.loads(OUTBOX_FILE.read_text())
-            if isinstance(data, list):
-                return data
-        except Exception:
-            pass
-    return []
+    """Entries are {"t": queued at, "text": html}. Plain strings come from the
+    version that couldn't deliver messages containing "<": those are old, so
+    they are set aside in outbox_old.json instead of arriving all at once."""
+    data = read_state(OUTBOX_FILE, list, [])
+    old = [m for m in data if isinstance(m, str)]
+    if old:
+        _set_aside(old)
+        data = [m for m in data if not isinstance(m, str)]
+        write_text_safe(OUTBOX_FILE, json.dumps(data))
+    return data
 
 
 PENDING = load_outbox()
 
 
+def queue_message(text):
+    PENDING.append({"t": int(time.time()), "text": text})
+    save_outbox()
+
+
 def save_outbox():
-    OUTBOX_FILE.write_text(json.dumps(PENDING))
+    write_text_safe(OUTBOX_FILE, json.dumps(PENDING))
 
 
 # OPTHIST records one option-level snapshot per coin per day so you can chart how
@@ -199,21 +306,14 @@ OPTHIST_FILE = STATE_DIR / "option_history.json"
 
 
 def load_opthist():
-    if OPTHIST_FILE.exists():
-        try:
-            d = json.loads(OPTHIST_FILE.read_text())
-            if isinstance(d, dict):
-                return d
-        except Exception:
-            pass
-    return {}
+    return read_state(OPTHIST_FILE, dict, {})
 
 
 OPTHIST = load_opthist()
 
 
 def save_opthist():
-    OPTHIST_FILE.write_text(json.dumps(OPTHIST))
+    write_text_safe(OPTHIST_FILE, json.dumps(OPTHIST))
 
 
 def record_opt_snapshot(coin, res):
@@ -241,21 +341,14 @@ J_HORIZONS = {"1h": 3600, "4h": 14400, "1d": 86400}
 
 
 def load_journal():
-    if JOURNAL_FILE.exists():
-        try:
-            d = json.loads(JOURNAL_FILE.read_text())
-            if isinstance(d, list):
-                return d
-        except Exception:
-            pass
-    return []
+    return read_state(JOURNAL_FILE, list, [])
 
 
 JOURNAL = load_journal()
 
 
 def save_journal():
-    JOURNAL_FILE.write_text(json.dumps(JOURNAL))
+    write_text_safe(JOURNAL_FILE, json.dumps(JOURNAL))
 
 
 def journal_add(coin, label, price, why=None):
@@ -272,12 +365,14 @@ def journal_add(coin, label, price, why=None):
     save_journal()
 
 
-async def snapshot_why(session, coin, cx):
+async def snapshot_why(session, coin, cx, background=False):
     """Evaluate the clean-core checklist right now — stored in the journal so
     you can later see WHAT the market looked like when a level was hit."""
     try:
-        cm = {(coin, "4h"): await get_candles(session, coin, "4h"),
-              (coin, "1d"): await get_candles(session, coin, "1d")}
+        cm = {(coin, tf): await get_candles(session, coin, tf, live=False, background=background)
+              for tf in ("4h", "1d")}
+        if not all(cm.values()):
+            return None  # no data is not "0 of 6"
         fake = {"coin": coin, "timeframe": "4h", "confirm": "close"}
         checks = [
             ({"type": "trend", "dir": "up", "emaLen": 50, "lookback": 50,
@@ -296,6 +391,19 @@ async def snapshot_why(session, coin, cx):
         return out
     except Exception:
         return None
+
+
+async def price_at(session, coin, ts):
+    """Price at a past moment from the finest candles that still exist, or None."""
+    for tf in ("1m", "1h"):
+        sec = _TF_SEC[tf]
+        data = await hl_info(session, {"type": "candleSnapshot", "req": {
+            "coin": coin, "interval": tf, "startTime": int((ts - sec) * 1000),
+            "endTime": int((ts + sec) * 1000)}}, background=True)
+        rows = [c for c in data or [] if c["t"] / 1000 <= ts]
+        if rows:
+            return float(rows[-1]["c"] if tf == "1m" else rows[-1]["o"])
+    return None
 
 
 def journal_due():
@@ -324,17 +432,31 @@ async def get_option_levels_cached(coin, mode="near"):
 
 
 async def get_book_cached(session, coin, ttl=60):
+    """All zones of the medium grid, or {"error"}. Failures aren't cached."""
     ent = _book_cond_cache.get(coin)
     if ent and time.time() - ent[0] < ttl:
         return ent[1]
-    res = await compute_orderbook_walls(session, coin, min_notional=0.0,
-                                        n_sig=3, per_side=20)
+    try:
+        bid, ask, book = await get_mid_and_book(session, coin, 3)
+    except Exception as e:
+        return {"error": str(e)}
+    res = {"mid": (bid + ask) / 2,
+           "bids": [{"px": z["hi"], "notional": z["ntl"]} for z in book["bids"]],
+           "asks": [{"px": z["lo"], "notional": z["ntl"]} for z in book["asks"]]}
     _book_cond_cache[coin] = (time.time(), res)
     return res
 
 
 # ---------- HTTP handlers ----------
 async def index(request):
+    # learn the app's own address for chart links in Telegram; only from a
+    # signed-in visit, so a stranger can't change it
+    host = request.headers.get("X-Forwarded-Host") or request.host
+    if APP_PASSWORD and not re.match(r"(localhost|127\.|192\.168\.|10\.)", host):
+        url = f"{request.headers.get('X-Forwarded-Proto', request.scheme).split(',')[0]}://{host}"
+        if re.fullmatch(r"https?://[\w.:-]+", url) and SETTINGS.get("public_url") != url:
+            SETTINGS["public_url"] = url
+            save_settings()
     return web.FileResponse(BASE / "index.html")
 
 
@@ -346,8 +468,10 @@ async def api_candles(request):
     body = {"type": "candleSnapshot", "req": {
         "coin": coin, "interval": interval,
         "startTime": now - int(days * 86400 * 1000), "endTime": now}}
-    async with request.app["session"].post(HL_INFO, json=body) as r:
-        data = await r.json()
+    try:
+        data = await hl_info(request.app["session"], body)
+    except Exception as e:
+        return web.json_response({"error": str(e)}, status=502)
     out = []
     if data:
         for c in data:
@@ -360,9 +484,7 @@ async def api_candles(request):
 async def api_markets(request):
     """List tradable xyz: markets sorted by 24h notional volume (busiest first)."""
     try:
-        async with request.app["session"].post(
-                HL_INFO, json={"type": "metaAndAssetCtxs", "dex": "xyz"}) as r:
-            m = await r.json()
+        m = await hl_info(request.app["session"], {"type": "metaAndAssetCtxs", "dex": "xyz"})
         uni, ctx = m[0]["universe"], m[1]
         out = []
         for i, a in enumerate(uni):
@@ -384,6 +506,13 @@ async def api_get_levels(request):
         return web.json_response(LEVELS)
 
 
+def _new_id():
+    n, used = int(time.time() * 1000), {l["id"] for l in LEVELS}
+    while str(n) in used:  # two alerts created in the same millisecond
+        n += 1
+    return str(n)
+
+
 async def api_create_level(request):
     b = await request.json()
     kind = b.get("kind", "level")          # level (horizontal) | line (diagonal)
@@ -393,7 +522,7 @@ async def api_create_level(request):
         price = p1.get("price")
     async with levels_lock:
         lvl = {
-            "id": str(int(time.time() * 1000)),
+            "id": _new_id(),
             "coin": b["coin"],
             "kind": kind,
             "price": float(price) if price is not None else 0.0,  # level/line nominal; n/a for confluence
@@ -410,6 +539,7 @@ async def api_create_level(request):
             "color": b.get("color", "#2962FF"),
             "ratios": b.get("ratios"),        # fib: list of retracement ratios
             "fib_prices": b.get("fib_prices"),  # fib: parallel list of prices
+            "wall": b.get("wall"),            # order-book wall: {side, lo, hi, ntl}
             "sides": {},                       # per-target arming state
             "last_met": None,                  # confluence arming state
         }
@@ -429,8 +559,9 @@ async def api_update_level(request):
                           "kind"):  # kind: only confluence<->score via the ✎ editor
                     if k in b:
                         l[k] = b[k]
-                l["sides"] = {}     # re-arm after any edit
-                l["last_met"] = None
+                if set(b) - {"note", "color", "repeat"}:  # re-arm after a real edit
+                    l["sides"], l["hot"] = {}, {}
+                    l["last_met"] = l["last_fired"] = None
                 save_levels(LEVELS)
                 return web.json_response(l)
     return web.json_response({"error": "not found"}, status=404)
@@ -466,8 +597,7 @@ async def api_watchlist(request):
         ctxmap = {}
         for dex in sorted(set(c.split(":")[0] for c in coins if ":" in c)):
             try:
-                async with session.post(HL_INFO, json={"type": "metaAndAssetCtxs", "dex": dex}) as r:
-                    m = await r.json()
+                m = await hl_info(session, {"type": "metaAndAssetCtxs", "dex": dex})
                 for i, a in enumerate(m[0]["universe"]):
                     ctxmap[a["name"]] = m[1][i]
             except Exception as e:
@@ -800,124 +930,403 @@ async def api_option_history(request):
     return web.json_response([dict(date=d, **v) for d, v in sorted(h.items())])
 
 
-async def compute_orderbook_walls(session, coin, min_notional=1_000_000.0,
-                                  n_sig=3, per_side=6):
-    """Heaviest COMBINED resting-order zones in the live L2 book. Hyperliquid
-    aggregates the book to `n_sig` significant figures, so each 'wall' sums many
-    traders' orders sitting in one price band — the `orders` field is how many
-    orders are combined (e.g. a 1200 sell wall = $12M across 571 orders), not a
-    single person. Bids below price = buy walls (buyers/longs); asks above = sell
-    walls (sellers/shorts). Only zones with combined USD notional >= min_notional.
-    n_sig: 4 = tight (~±2%), 3 = medium (~±15%), 2 = wide (whole book)."""
+# ---------- 📊 order book ----------
+# Hyperliquid returns at most 20 price zones a side, `n_sig` significant
+# figures wide. A zone's price is its FAR edge: bids are rounded down and asks
+# up, so a "27900" sell zone on a 100-wide grid holds orders from 27800 to
+# 27900 and price meets it at 27800. Everything below works with both edges.
+_book_cache = {}  # (coin, n_sig) -> (fetched at, book)
+WALL_MAX_PCT = 25.0  # orders further away than this say nothing about price
+
+
+async def get_book(session, coin, n_sig, ttl=3):
+    """{"bids"/"asks": [{lo, hi, ntl, n}] nearest first, "step"} or an exception."""
+    ent = _book_cache.get((coin, n_sig))
+    if ent and time.time() - ent[0] < ttl:
+        return ent[1]
+    j = await hl_info(session, {"type": "l2Book", "coin": coin, "nSigFigs": n_sig})
+    levels = (j or {}).get("levels") or []
+    if len(levels) < 2 or not levels[0] or not levels[1]:
+        raise RuntimeError(f"no order book for {coin}")
+    raw = []
+    for side in levels[:2]:
+        rows = [(_f(x.get("px")), _f(x.get("sz")), int(x.get("n") or 0)) for x in side]
+        raw.append([r for r in rows if r[0] and r[1]])
+    # grid width follows from the price; gaps between rows overstate it in thin books
+    step = 10.0 ** (math.floor(math.log10(raw[0][0][0])) - n_sig + 1)
+    book = {"step": step,
+            "bids": [{"lo": p, "hi": p + step, "ntl": p * z, "n": n} for p, z, n in raw[0]],
+            "asks": [{"lo": p - step, "hi": p, "ntl": p * z, "n": n} for p, z, n in raw[1]]}
+    # zones can't start on the wrong side of the best price
+    bb, ba = raw[0][0][0], raw[1][0][0]
+    if n_sig >= 5:
+        book["bid"], book["ask"] = bb, ba
+        for z in book["bids"]:
+            z["hi"] = z["lo"]
+        for z in book["asks"]:
+            z["lo"] = z["hi"]
+    _book_cache[(coin, n_sig)] = (time.time(), book)
+    return book
+
+
+async def get_mid_and_book(session, coin, n_sig, ttl=3):
+    """(best bid, best ask, book at n_sig) with zones clipped to the best prices."""
+    top, book = await asyncio.gather(get_book(session, coin, 5, ttl),
+                                     get_book(session, coin, n_sig, ttl))
+    bid, ask = top["bid"], top["ask"]
+    out = {"step": book["step"],
+           "bids": [dict(z, hi=max(z["lo"], min(z["hi"], bid))) for z in book["bids"]],
+           "asks": [dict(z, lo=min(z["hi"], max(z["lo"], ask))) for z in book["asks"]]}
+    return bid, ask, out
+
+
+def _median(vals):
+    v = sorted(vals)
+    return v[len(v) // 2] if v else 0.0
+
+
+def _with_times(zones):
+    """Add "times": zone size against the typical one of the 4 zones on each side
+    of it. Books thin out with distance, so far zones say nothing about near ones."""
+    for i, z in enumerate(zones):
+        around = zones[max(0, i - 4):i] + zones[i + 1:i + 5]
+        usual = _median([a["ntl"] for a in around])
+        z["times"] = z["ntl"] / usual if usual and len(around) >= 4 else None
+    return zones
+
+
+def _narrow(zone, side, fine):
+    """If most of a zone's money sits in one small part of it, return that part."""
+    eps = fine["step"] * 0.01
+    parts = [p for p in fine[side] if p["lo"] >= zone["lo"] - fine["step"] - eps
+             and p["hi"] <= zone["hi"] + fine["step"] + eps
+             and p["hi"] > zone["lo"] + eps and p["lo"] < zone["hi"] - eps]
+    best = max(parts, key=lambda p: p["ntl"], default=None)
+    if best and best["ntl"] >= 0.6 * zone["ntl"]:
+        return best
+    return None
+
+
+async def compute_orderbook_walls(session, coin, min_notional=None, n_sig=3, per_side=6):
+    """Heaviest resting-order zones near price. `px` is the edge price reaches
+    first. `times` compares a zone with its neighbours: a deep market has $1M
+    everywhere, so size alone doesn't make a wall.
+    min_notional None = automatic: the biggest zone of each side, plus others at
+    least twice their neighbours and not tiny next to the biggest."""
     if not coin:
         return {"error": "no coin"}
-    body = {"type": "l2Book", "coin": coin, "nSigFigs": n_sig}
     try:
-        async with session.post(HL_INFO, json=body) as r:
-            j = await r.json()
+        bid, ask, book = await get_mid_and_book(session, coin, n_sig)
+        fine = (await get_mid_and_book(session, coin, n_sig + 1))[2] if n_sig < 4 else None
     except Exception as e:
-        return {"error": f"Order book fetch failed: {e}"}
-    levels = (j or {}).get("levels") or []
-    if len(levels) < 2:
-        return {"error": f"No order book for {coin}."}
-    bids_raw, asks_raw = levels[0] or [], levels[1] or []
-
-    def clean(side):
-        out = []
-        for lvl in side:
-            px, sz = _f(lvl.get("px")), _f(lvl.get("sz"))
-            if px is None or sz is None or px <= 0 or sz <= 0:
+        return {"error": f"Order book not available right now: {e}"}
+    mid = (bid + ask) / 2
+    near = {s: [z for z in _with_times(book[s]) if abs((z["hi"] if s == "bids" else z["lo"]) - mid)
+                / mid * 100 <= WALL_MAX_PCT] for s in ("bids", "asks")}
+    out = {"coin": coin, "sym": coin.split(":")[-1], "mid": mid, "nSigFigs": n_sig}
+    for side in ("bids", "asks"):
+        rows = []
+        top = max((z["ntl"] for z in near[side]), default=0)
+        for z in near[side]:
+            if (z["ntl"] < min_notional if min_notional is not None
+                    else z["ntl"] < top and ((z["times"] or 0) < 2 or z["ntl"] < 0.15 * top)):
                 continue
-            notl = px * sz
-            if notl >= min_notional:
-                out.append({"px": px, "sz": sz, "notional": round(notl, 2),
-                            "orders": int(lvl.get("n", 0) or 0)})
-        out.sort(key=lambda x: -x["notional"])
-        return out[:per_side]
+            part = _narrow(z, side, fine) if fine else None
+            at = part or z
+            px = at["hi"] if side == "bids" else at["lo"]
+            rows.append({"px": round(px, 8), "lo": round(at["lo"], 8), "hi": round(at["hi"], 8),
+                         "notional": round(at["ntl"], 2), "orders": at["n"],
+                         "times": round(z["times"], 1) if z["times"] else None,
+                         "dist": round((px - mid) / mid * 100, 2)})
+        rows.sort(key=lambda r: -r["notional"])
+        out[side] = rows[:per_side]
+    return out
 
-    best_bid = _f(bids_raw[0].get("px")) if bids_raw else None
-    best_ask = _f(asks_raw[0].get("px")) if asks_raw else None
-    mid = ((best_bid + best_ask) / 2) if (best_bid and best_ask) else (best_bid or best_ask)
-    return {"coin": coin, "sym": coin.split(":")[-1], "mid": mid, "nSigFigs": n_sig,
-            "bids": clean(bids_raw), "asks": clean(asks_raw)}
+
+async def wall_size_now(session, coin, wall):
+    """$ resting now in the price range of a saved wall alert, or None."""
+    try:
+        for ns in (4, 3, 2):
+            _b, _a, book = await get_mid_and_book(session, coin, ns)
+            rows = book["bids" if wall["side"] == "bid" else "asks"]
+            lo, hi = float(wall["lo"]), float(wall["hi"])
+            if min(z["lo"] for z in rows) <= lo and max(z["hi"] for z in rows) >= hi or ns == 2:
+                eps = book["step"] * 0.01
+                return sum(z["ntl"] for z in rows if z["hi"] > lo - eps and z["lo"] < hi + eps)
+    except Exception as e:
+        print("wall check failed", coin, e)
+    return None
+
+
+def _band_sum(rows, mid, pct, side):
+    """$ within pct% of mid; a zone that is only partly inside counts partly."""
+    tot = 0.0
+    edge = mid * (1 - pct / 100) if side == "bids" else mid * (1 + pct / 100)
+    for z in rows:
+        w = z["hi"] - z["lo"]
+        if side == "bids":
+            share = 1.0 if z["lo"] >= edge else 0.0 if z["hi"] <= edge else (z["hi"] - edge) / w
+        else:
+            share = 1.0 if z["hi"] <= edge else 0.0 if z["lo"] >= edge else (edge - z["lo"]) / w
+        tot += z["ntl"] * share
+    return tot
+
+
+async def api_book_dominance(request):
+    """⚖️ Resting $ on each side within a user-chosen ±near% of price, from the
+    finest zones that reach that far. There is no whole-book figure: far-away
+    zones hold orders at half or triple the price, which say nothing."""
+    coin = request.query.get("coin", "")
+    try:
+        near_pct = max(0.1, min(25.0, float(request.query.get("near", 2))))
+    except Exception:
+        near_pct = 2.0
+    session = request.app["session"]
+    try:
+        for ns in (4, 3, 2):
+            bid, ask, book = await get_mid_and_book(session, coin, ns)
+            mid = (bid + ask) / 2
+            reach = min((mid - book["bids"][-1]["lo"]), (book["asks"][-1]["hi"] - mid)) / mid * 100
+            if reach >= near_pct:
+                break
+    except Exception as e:
+        return web.json_response({"error": f"Order book not available right now: {e}"}, status=502)
+    return web.json_response({
+        "bid_near": round(_band_sum(book["bids"], mid, near_pct, "bids"), 2),
+        "ask_near": round(_band_sum(book["asks"], mid, near_pct, "asks"), 2),
+        "near_pct": near_pct})
+
+
+async def api_orderbook_walls(request):
+    """Live button. Query: coin, min ($, empty = automatic), agg (2-4)."""
+    try:
+        min_n = max(0.0, float(request.query["min"]))
+    except Exception:
+        min_n = None
+    try:
+        n_sig = max(2, min(4, int(float(request.query.get("agg", 3)))))
+    except Exception:
+        n_sig = 3
+    return web.json_response(await compute_orderbook_walls(
+        request.app["session"], request.query.get("coin", ""), min_n, n_sig))
+
+
+# ---------- live trade stream: ⚡ fills and 🐋 whales ----------
+# One WebSocket delivers every trade of every coin, day and night. Both views
+# are built from it, so they are complete whether or not the page is open.
+HL_WS = "wss://api.hyperliquid.xyz/ws"
+WHALE_MIN_USD = float(os.environ.get("WHALE_MIN_USD", "25000"))  # recording floor
+WHALE_WATCH_ENV = os.environ.get("WHALE_WATCH", "").strip()  # empty = all coins
+WHALES_FILE = STATE_DIR / "whales.json"
+FLOW_FILE = STATE_DIR / "fills.json"
+WHALE_KEEP_DAYS = 180
+WHALE_KEEP_RECENT = 1500      # newest entries of any size, per coin
+WHALE_KEEP_BIG = 2500         # plus this many older ones of at least WHALE_BIG_USD
+WHALE_BIG_USD = 100000.0
+FLOW_BUCKET = 300             # fills are summed per 5 minutes
+FLOW_KEEP = 24 * 3600
+# One decision to buy usually arrives as many fills: an order sweeping several
+# prices, or a big order cut into slices (Hyperliquid's own TWAP sends one every
+# 30 s). Fills by the same trader on the same side join one entry while the
+# pauses stay under ENTRY_GAP and the whole entry under ENTRY_MAX.
+ENTRY_GAP, ENTRY_MAX = 35, 300
+
+
+def load_whales():
+    """Older versions saved some fills again after every reconnect: drop repeats."""
+    out = {}
+    for coin, lst in read_state(WHALES_FILE, dict, {}).items():
+        uniq = {(w["t"], w["px"], w["sz"], w["side"]): w for w in lst}
+        out[coin] = sorted(uniq.values(), key=lambda w: w["t"])
+    return out
+
+
+WHALES = load_whales()
+# coin -> {bucket start (s): {zone price (4 sig figs): [buy $, sell $, trades]}}
+FLOW = {}
+_last_trade = {}   # coin -> time (ms) of the newest trade counted
+_same_ms = {}      # coin -> trade ids counted at exactly that time
+_entries = {}      # (coin, side, trader) -> entry still being built
+_whale_watching = set()
+_stream = {"since": None, "last": 0.0}  # connected since / last message
+_dirty = {"whales": False, "flow": False}
+
+
+def load_flow():
+    d = read_state(FLOW_FILE, dict, {})
+    try:
+        for c, bs in (d.get("flow") or {}).items():
+            FLOW[c] = {int(b): {float(p): v for p, v in z.items()} for b, z in bs.items()}
+        _last_trade.update(d.get("last") or {})
+        _same_ms.update({c: set(v) for c, v in (d.get("ids") or {}).items()})
+    except Exception as e:
+        print("fills history unreadable", e)
+        FLOW.clear()
+
+
+load_flow()
+
+
+def _coin_parts(d):
+    for coin in list(d):
+        yield f"{json.dumps(coin)}:{json.dumps(d[coin], separators=(',', ':'))}"
+
+
+def _flow_text(parts):
+    ids = {c: list(v) for c, v in _same_ms.items()}
+    return (f'{{"flow":{{{",".join(parts)}}},"last":{json.dumps(_last_trade)},'
+            f'"ids":{json.dumps(ids)}}}')
+
+
+def _trim_flow():
+    cut = time.time() - FLOW_KEEP - FLOW_BUCKET
+    for bs in FLOW.values():
+        for b in [b for b in bs if b < cut]:
+            del bs[b]
+
+
+def save_stream_state():
+    """Everything at once, on shutdown."""
+    _trim_flow()
+    write_text_safe(WHALES_FILE, "{" + ",".join(_coin_parts(WHALES)) + "}")
+    write_text_safe(FLOW_FILE, _flow_text(list(_coin_parts(FLOW))))
+
+
+async def save_stream_state_gently(flow):
+    """Same files while running: one market at a time, so that several MB of
+    history never hold up the alert checks."""
+    async def parts(d):
+        out = []
+        for p in _coin_parts(d):
+            out.append(p)
+            await asyncio.sleep(0)
+        return out
+    if _dirty["whales"]:
+        _dirty["whales"] = False
+        text = "{" + ",".join(await parts(WHALES)) + "}"
+        await asyncio.to_thread(write_text_safe, WHALES_FILE, text)
+    if flow and _dirty["flow"]:
+        _dirty["flow"] = False
+        _trim_flow()
+        # ids are taken after the last market, so a restart can only miss a
+        # trade that arrived during this save, never count one twice
+        text = _flow_text(await parts(FLOW))
+        await asyncio.to_thread(write_text_safe, FLOW_FILE, text)
 
 
 def _round_sig(px, n_sig):
-    """Round a price to n_sig significant figures (mirrors l2Book zoning)."""
     if not px or px <= 0:
         return px
     return round(px, int(n_sig) - 1 - math.floor(math.log10(abs(px))))
 
 
-# 🐋 WHALES: individual big fills recorded 24/7 from Hyperliquid's live trade
-# stream and kept on the persistent volume — so weeks/months of whale entries
-# accumulate from first deploy. (Old trades can't be backfilled from the free
-# API; recording forward is the honest way to build this history.)
-WHALE_MIN_USD = float(os.environ.get("WHALE_MIN_USD", "25000"))  # recording floor
-# Default: watch EVERY live xyz coin (fetched at connect). WHALE_WATCH env
-# narrows it to a fixed list if you ever want to.
-WHALE_WATCH_ENV = os.environ.get("WHALE_WATCH", "").strip()
-_whale_watching = set()  # coins actually subscribed (filled at runtime)
-HL_WS = "wss://api.hyperliquid.xyz/ws"
-WHALES_FILE = STATE_DIR / "whales.json"
-WHALE_KEEP_PER_COIN = 800
-WHALE_KEEP_DAYS = 180
-
-
-def load_whales():
-    if WHALES_FILE.exists():
-        try:
-            d = json.loads(WHALES_FILE.read_text())
-            if isinstance(d, dict):
-                return d
-        except Exception:
-            pass
-    return {}
-
-
-WHALES = load_whales()
-
-
-def save_whales():
-    WHALES_FILE.write_text(json.dumps(WHALES))
-
-
-def record_whale(coin, px, sz, side, t):
-    lst = WHALES.setdefault(coin, [])
-    lst.append({"t": int(t), "px": px, "sz": sz, "side": side,
-                "ntl": round(px * sz, 2)})
+def _trim_whales(lst):
     cutoff = (time.time() - WHALE_KEEP_DAYS * 86400) * 1000
-    lst[:] = [w for w in lst if w["t"] >= cutoff][-WHALE_KEEP_PER_COIN:]
-    save_whales()  # rare events — a write per whale is fine
+    lst = [w for w in lst if w["t"] >= cutoff]
+    old, recent = lst[:-WHALE_KEEP_RECENT], lst[-WHALE_KEEP_RECENT:]
+    return [w for w in old if w["ntl"] >= WHALE_BIG_USD][-WHALE_KEEP_BIG:] + recent
 
 
-_whale_alert_last = {}  # coin -> last alert ts (1/min per coin spam guard)
+def ingest_trades(trades):
+    """Count each trade exactly once. After every (re)connect Hyperliquid sends
+    recent trades again, some of them days old, so anything not newer than the
+    last counted trade of that coin is skipped."""
+    for t in sorted(trades, key=lambda x: x.get("time") or 0):
+        coin, ms = t.get("coin"), int(t.get("time") or 0)
+        px, sz, tid = _f(t.get("px")), _f(t.get("sz")), t.get("tid")
+        side = t.get("side")
+        if not coin or not px or not sz or side not in ("A", "B"):
+            continue
+        last = _last_trade.get(coin, 0)
+        if ms < last or (ms == last and tid in _same_ms.get(coin, ())):
+            continue
+        if ms > last:
+            _last_trade[coin], _same_ms[coin] = ms, set()
+        _same_ms[coin].add(tid)
+        ntl, sec = px * sz, ms // 1000
+        if sec >= time.time() - FLOW_KEEP:
+            z = FLOW.setdefault(coin, {}).setdefault(sec - sec % FLOW_BUCKET, {}).setdefault(
+                _round_sig(px, 4), [0.0, 0.0, 0])
+            z[0 if side == "B" else 1] = round(z[0 if side == "B" else 1] + ntl, 2)
+            z[2] += 1
+            _dirty["flow"] = True
+        users = t.get("users") or []
+        who = users[0 if side == "B" else 1] if len(users) == 2 else str(t.get("hash"))
+        _add_to_entry(coin, side, who, px, sz, ntl, ms)
 
 
-def _maybe_whale_alert(coin, px, sz, side, ntl):
+def _add_to_entry(coin, side, who, px, sz, ntl, ms):
+    """side B = the buyer crossed the spread, A = the seller did. `who` is the
+    trader who did it, never the one whose resting order was hit."""
+    key = (coin, side, who)
+    e = _entries.get(key)
+    if e and (ms - e["last"] > ENTRY_GAP * 1000 or ms - e["t"] > ENTRY_MAX * 1000):
+        _finish_entry(_entries.pop(key))
+        e = None
+    if not e:
+        e = _entries[key] = {"coin": coin, "side": side, "who": who, "t": ms, "last": ms,
+                             "sz": 0.0, "ntl": 0.0, "n": 0, "rec": None, "alerted": False}
+    if ms != e["last"] or not e["n"]:
+        e["n"] += 1  # fills in the same millisecond are one order
+    e["sz"] += sz
+    e["ntl"] += ntl
+    e["last"] = ms
+    if e["ntl"] >= WHALE_MIN_USD:
+        if e["rec"] is None:
+            e["rec"] = {"t": e["t"], "side": side, "u": who[:10]}
+            WHALES.setdefault(coin, []).append(e["rec"])
+            WHALES[coin] = _trim_whales(WHALES[coin])
+        e["rec"].update(px=float(f"{e['ntl'] / e['sz']:.7g}"), sz=float(f"{e['sz']:.7g}"),
+                        ntl=round(e["ntl"], 2), n=e["n"], t2=e["last"])
+        _dirty["whales"] = True
+
+
+_whale_ready = {}      # coin -> finished entries waiting for the next message
+_whale_alert_last = {}  # coin -> last message time
+
+
+def _finish_entry(e):
     cfg = SETTINGS.get("whale_alert") or {}
-    if not cfg.get("on") or muted():
+    if e["alerted"] or not cfg.get("on") or muted():
         return
-    try:
-        if ntl < float(cfg.get("min") or 1e18):
-            return
-    except Exception:
-        return
+    e["alerted"] = True
+    # never announce trades replayed after a reconnect or restart
+    if e["ntl"] >= (_f(cfg.get("min")) or 1e18) and time.time() - e["last"] / 1000 < 600:
+        _whale_ready.setdefault(e["coin"], []).append(e)
+
+
+def _money(v):
+    return f"${v / 1e6:.2f}M" if v >= 1e6 else f"${v / 1e3:.0f}k"
+
+
+def whale_tick():
+    """Close entries that went quiet; send at most one message a minute per coin.
+    Entries that arrive in between are added to the next message, not dropped."""
     now = time.time()
-    if now - _whale_alert_last.get(coin, 0) < 60:
-        return
-    _whale_alert_last[coin] = now
-    amt = f"${ntl/1e6:.2f}M" if ntl >= 1e6 else f"${ntl/1e3:.0f}k"
-    word = "BUY 🟢 (long)" if side == "B" else "SELL 🔴 (short)"
-    PENDING.append(f"🐋 <b>{coin.split(':')[-1]}</b> whale {word} {amt} @ {px:g} · size {sz:g}")
-    save_outbox()
+    for k in [k for k, e in _entries.items()
+              if now - e["last"] / 1000 > ENTRY_GAP + 5 or now - e["t"] / 1000 > ENTRY_MAX + 5]:
+        _finish_entry(_entries.pop(k))
+    for coin, es in list(_whale_ready.items()):
+        if now - _whale_alert_last.get(coin, 0) < 60:
+            continue
+        _whale_alert_last[coin] = now
+        del _whale_ready[coin]
+        if muted():
+            continue
+        lines = []
+        for e in sorted(es, key=lambda e: -e["ntl"])[:5]:
+            word = "BUY 🟢" if e["side"] == "B" else "SELL 🔴"
+            secs = round((e["last"] - e["t"]) / 1000)
+            how = "one order" if e["n"] == 1 else f"{e['n']} orders in {secs}s"
+            lines.append(f"{word} {_money(e['ntl'])} @ {e['ntl'] / e['sz']:.6g} · {how}")
+        if len(es) > 5:
+            lines.append(f"and {len(es) - 5} more")
+        queue_message(f"🐋 <b>{esc(coin.split(':')[-1])}</b> whale\n" + "\n".join(lines) + chart_link(coin))
 
 
 async def whale_ws_loop(app):
-    """Subscribe to live trades (all xyz coins by default, or WHALE_WATCH env);
-    record fills >= WHALE_MIN_USD and (optionally) Telegram-alert the ones >=
-    the user's alert threshold. Reconnects forever; resubscribes every ~6h so
-    newly listed coins get picked up."""
+    """Keep the trade stream open. Reconnects for ever and every ~6h, so newly
+    listed coins are picked up."""
     session = app["session"]
     while True:
         try:
@@ -925,222 +1334,123 @@ async def whale_ws_loop(app):
                 coins = [s if ":" in s else f"xyz:{s}"
                          for s in WHALE_WATCH_ENV.replace(",", " ").split()]
             else:
-                async with session.post(HL_INFO, json={"type": "meta", "dex": "xyz"}) as r:
-                    m = await r.json()
-                coins = [a["name"] for a in (m.get("universe") or [])
-                         if not a.get("isDelisted")]
+                m = await hl_info(session, {"type": "meta", "dex": "xyz"})
+                coins = [a["name"] for a in (m.get("universe") or []) if not a.get("isDelisted")]
             _whale_watching.clear()
             _whale_watching.update(coins)
-            print(f"whale recorder: {len(coins)} coins, floor ${WHALE_MIN_USD:,.0f}")
+            print(f"trade stream: {len(coins)} coins, whale floor ${WHALE_MIN_USD:,.0f}")
             started = time.time()
             async with session.ws_connect(HL_WS, heartbeat=30) as ws:
                 for c in coins:
                     await ws.send_json({"method": "subscribe",
                                         "subscription": {"type": "trades", "coin": c}})
+                _stream["since"] = started
                 async for msg in ws:
-                    if msg.type != WSMsgType.TEXT:
+                    if msg.type != WSMsgType.TEXT or time.time() - started > 21600:
                         break
-                    if time.time() - started > 21600:  # refresh coin list
-                        break
+                    _stream["last"] = time.time()
                     j = msg.json()
-                    if j.get("channel") != "trades":
-                        continue
-                    for t in j.get("data") or []:
-                        px, sz = _f(t.get("px")), _f(t.get("sz"))
-                        if px and sz and px * sz >= WHALE_MIN_USD:
-                            cn = t.get("coin")
-                            record_whale(cn, px, sz, t.get("side"), t.get("time") or 0)
-                            _maybe_whale_alert(cn, px, sz, t.get("side"), px * sz)
+                    if j.get("channel") == "trades":
+                        ingest_trades(j.get("data") or [])
         except Exception as e:
-            print("whale ws error", e)
+            print("trade stream error", type(e).__name__, e)
+        _stream["since"] = None
         await asyncio.sleep(5)
 
 
+async def stream_tick_loop(app):
+    last_save, saves = time.time(), 0
+    while True:
+        try:
+            whale_tick()
+            if time.time() - last_save > 60:
+                last_save = time.time()
+                saves += 1
+                await save_stream_state_gently(flow=saves % 3 == 0)
+                daily_backup()
+        except Exception as e:
+            print("stream_tick error", e)
+        await asyncio.sleep(1)
+
+
 async def api_whales(request):
-    """🐋 Big fills recorded for a coin, filtered by a user-chosen min $."""
+    """🐋 Recorded entries of a coin of at least ?min $ (newest 1000)."""
     coin = request.query.get("coin", "")
     try:
         mn = max(0.0, float(request.query.get("min", 0)))
     except Exception:
         mn = 0.0
-    fills = [w for w in sorted(WHALES.get(coin, []), key=lambda w: w["t"])
-             if w["ntl"] >= mn][-500:]
-    # before the first WS connect the set is empty -> assume watched
+    lst = WHALES.get(coin, [])
+    fills = [w for w in lst if w["ntl"] >= mn][-1000:]
     watched = coin in _whale_watching or not _whale_watching
-    return web.json_response({"coin": coin, "floor": WHALE_MIN_USD,
-                              "watched": watched,
-                              "since": fills[0]["t"] if fills else None,
-                              "fills": fills})
+    return web.json_response({"coin": coin, "floor": WHALE_MIN_USD, "watched": watched,
+                              "since": lst[0]["t"] if lst else None, "fills": fills})
 
 
 async def api_whale_alert(request):
-    """GET -> whale-alert config; POST {on, min} -> set it. When on, every
-    fill >= min on any watched coin queues a Telegram message (24/7,
-    server-side, durable outbox, max 1/min per coin)."""
+    """GET -> whale-alert config; POST {on, min} -> set it."""
     if request.method == "POST":
         b = await request.json()
-        try:
-            amn = float(b.get("min") or 250000)
-        except Exception:
-            amn = 250000.0
         SETTINGS["whale_alert"] = {"on": bool(b.get("on")),
-                                   "min": max(WHALE_MIN_USD, amn)}
+                                   "min": max(WHALE_MIN_USD, _f(b.get("min")) or 250000.0)}
         save_settings()
     cfg = SETTINGS.get("whale_alert") or {"on": False, "min": 250000.0}
     return web.json_response({**cfg, "floor": WHALE_MIN_USD})
 
 
-# recentTrades only returns a small recent slice (these markets trade in small
-# continuous clips), so we ACCUMULATE trades per coin in a rolling window —
-# each ⚡ refresh merges new trades, and the picture builds while you watch.
-_fills_buf = {}  # coin -> {trade_id: {"px","sz","side","t"}}
-FILLS_WINDOW_MS = 4 * 3600 * 1000
-FILLS_MAX = 8000
+FLOW_WIDTH = {4: 0.05, 3: 0.15, 2: 0.5}  # Tight / Medium / Wide zone, % of price
 
 
-async def compute_filled_zones(session, coin, min_notional=50000.0,
-                               n_sig=3, per_side=6):
-    """Where orders actually FILLED: recentTrades merged into a rolling 4h
-    buffer, aggregated into price zones. side B = aggressive buys (longs
-    filled), A = aggressive sells (shorts filled)."""
-    if not coin:
-        return {"error": "no coin"}
-    try:
-        async with session.post(HL_INFO, json={"type": "recentTrades", "coin": coin}) as r:
-            trades = await r.json()
-    except Exception as e:
-        trades = None  # keep serving from the buffer on a transient failure
-    buf = _fills_buf.setdefault(coin, {})
-    if isinstance(trades, list):
-        for t in trades:
-            px, sz = _f(t.get("px")), _f(t.get("sz"))
-            if px is None or sz is None or px <= 0 or sz <= 0:
-                continue
-            key = t.get("tid") or t.get("hash") or f"{t.get('time')}-{px}-{sz}-{t.get('side')}"
-            buf[key] = {"px": px, "sz": sz, "side": t.get("side"), "t": t.get("time") or 0}
-    now_ms = time.time() * 1000
-    for k in [k for k, v in buf.items() if now_ms - v["t"] > FILLS_WINDOW_MS]:
-        buf.pop(k)
-    if len(buf) > FILLS_MAX:  # keep the newest
-        for k, _v in sorted(buf.items(), key=lambda kv: kv[1]["t"])[:len(buf) - FILLS_MAX]:
-            buf.pop(k)
-    if not buf:
-        return {"error": f"No recent trades for {coin}."}
-
-    buys, sells = {}, {}
-    tmin = min(v["t"] for v in buf.values())
-    last = max(buf.values(), key=lambda v: v["t"])
-    for v in buf.values():
-        z = _round_sig(v["px"], n_sig)
-        d = buys if v["side"] == "B" else sells
-        e = d.setdefault(z, {"px": z, "notional": 0.0, "n": 0})
-        e["notional"] += v["px"] * v["sz"]
-        e["n"] += 1
-
-    def top(d):
-        out = [dict(v, notional=round(v["notional"], 2)) for v in d.values()
-               if v["notional"] >= min_notional]
-        out.sort(key=lambda x: -x["notional"])
-        return out[:per_side]
-
-    return {"coin": coin, "last_px": last["px"],
-            "span_min": round((now_ms - tmin) / 60000.0, 1),
-            "buy_total": round(sum(v["notional"] for v in buys.values()), 2),
-            "sell_total": round(sum(v["notional"] for v in sells.values()), 2),
-            "trades": len(buf),
-            "buys": top(buys), "sells": top(sells)}
-
-
-async def api_book_dominance(request):
-    """⚖️ Total resting $ per side of the book (whole book) plus a near-field
-    sum within a USER-CHOSEN ±near% of mid. Uses the finest book resolution
-    whose depth actually covers that range, so ±0.5% and ±10% both work."""
-    coin = request.query.get("coin", "")
-    if not coin:
-        return web.json_response({"error": "no coin"}, status=400)
-    try:
-        near_pct = max(0.1, min(25.0, float(request.query.get("near", 2))))
-    except Exception:
-        near_pct = 2.0
-    session = request.app["session"]
-    books = {}
-    for ns in (4, 3, 2):
-        try:
-            async with session.post(HL_INFO, json={"type": "l2Book", "coin": coin,
-                                                   "nSigFigs": ns}) as r:
-                j = await r.json()
-            lv = (j or {}).get("levels") or []
-            if len(lv) < 2 or not lv[0] or not lv[1]:
-                continue
-            def rows(side):
-                out = []
-                for x in side:
-                    px, sz = _f(x.get("px")), _f(x.get("sz"))
-                    if px and sz:
-                        out.append((px, sz))
-                return out
-            books[ns] = (rows(lv[0]), rows(lv[1]))
-        except Exception:
-            continue
-    if 2 not in books:
-        return web.json_response({"error": f"no order book for {coin}"}, status=502)
-    bid_total = round(sum(p * s for p, s in books[2][0]), 2)
-    ask_total = round(sum(p * s for p, s in books[2][1]), 2)
-    # mid from the finest book available (levels are sorted best-first)
-    fine = books.get(4) or books.get(3) or books[2]
-    mid = (fine[0][0][0] + fine[1][0][0]) / 2 if fine[0] and fine[1] else None
-    bid_near = ask_near = None
-    if mid:
-        # finest resolution whose depth covers ~the requested band on both sides
-        chosen = 2
-        for ns in (4, 3):
-            if ns not in books or not books[ns][0] or not books[ns][1]:
-                continue
-            cov_b = (mid - min(p for p, _ in books[ns][0])) / mid * 100
-            cov_a = (max(p for p, _ in books[ns][1]) - mid) / mid * 100
-            if cov_b >= near_pct * 0.9 and cov_a >= near_pct * 0.9:
-                chosen = ns
-                break
-        b, a = books[chosen]
-        bid_near = round(sum(p * s for p, s in b if (mid - p) / mid * 100 <= near_pct), 2)
-        ask_near = round(sum(p * s for p, s in a if (p - mid) / mid * 100 <= near_pct), 2)
-    return web.json_response({"bid_total": bid_total, "ask_total": ask_total,
-                              "bid_near": bid_near, "ask_near": ask_near,
-                              "near_pct": near_pct})
+def _zone_step(px, pct):
+    """Round zone width (1, 2 or 5 x 10^k) close to pct% of price, and never
+    finer than the 4-significant-figure prices the fills are stored at."""
+    want = px * pct / 100
+    k = 10 ** math.floor(math.log10(want))
+    step = min((k, 2 * k, 5 * k, 10 * k), key=lambda s: abs(math.log(s / want)))
+    return max(step, 10 ** (math.floor(math.log10(px)) - 3))
 
 
 async def api_filled_orders(request):
-    """⚡ Live button: recent filled-order zones. Query: coin, min (combined $,
-    default 100k), agg (significant figures 2-5, default 3 like the walls)."""
+    """⚡ Where trades executed in the last ?hours (1, 4 or 24), summed per price
+    zone with buyers' and sellers' share. ?min $ per zone, empty = automatic."""
     coin = request.query.get("coin", "")
     try:
-        min_n = max(0.0, float(request.query.get("min", 50000.0)))
+        min_n = max(0.0, float(request.query["min"]))
     except Exception:
-        min_n = 50000.0
+        min_n = None
     try:
-        n_sig = int(float(request.query.get("agg", 3)))
+        width = FLOW_WIDTH[int(request.query.get("agg", 3))]
     except Exception:
-        n_sig = 3
-    n_sig = max(2, min(5, n_sig))
-    res = await compute_filled_zones(request.app["session"], coin, min_n, n_sig)
-    return web.json_response(res)
-
-
-async def api_orderbook_walls(request):
-    """Live button: heaviest COMBINED order-book wall zones for a coin.
-    Query: coin, min (min combined $, default 1M), agg (nSigFigs 2-5, default 3)."""
-    coin = request.query.get("coin", "")
+        width = FLOW_WIDTH[3]
     try:
-        min_n = max(0.0, float(request.query.get("min", 1_000_000.0)))
+        hours = max(1, min(24, int(request.query.get("hours", 4))))
     except Exception:
-        min_n = 1_000_000.0
-    try:
-        n_sig = int(float(request.query.get("agg", 3)))
-    except Exception:
-        n_sig = 3
-    n_sig = max(2, min(5, n_sig))
-    res = await compute_orderbook_walls(request.app["session"], coin, min_n, n_sig)
-    return web.json_response(res)
+        hours = 4
+    now = time.time()
+    if _whale_watching and coin not in _whale_watching:
+        return web.json_response({"error": "This market's trades aren't being recorded."})
+    buckets = FLOW.get(coin, {})
+    use = {b: z for b, z in buckets.items() if b >= now - hours * 3600}
+    if not use:
+        return web.json_response({"error": f"No trades recorded in the last {hours}h yet."})
+    step = _zone_step(next(iter(use[max(use)])), width)
+    zones = {}
+    for z in use.values():
+        for px, (b, s, n) in z.items():
+            e = zones.setdefault(round(round(px / step) * step, 8), [0.0, 0.0, 0])
+            e[0] += b; e[1] += s; e[2] += n
+    totals = sorted((b + s for b, s, _ in zones.values()), reverse=True)
+    # automatic: the 3 busiest zones, plus others at least twice the typical one
+    floor = min(2 * _median(totals), totals[min(2, len(totals) - 1)]) if min_n is None else min_n
+    rows = [{"px": p, "buy": round(b, 2), "sell": round(s, 2), "total": round(b + s, 2), "n": n}
+            for p, (b, s, n) in zones.items() if b + s >= floor]
+    rows.sort(key=lambda r: -r["total"])
+    return web.json_response({
+        "coin": coin, "hours": hours, "step": step, "min": round(floor, 2),
+        "covered_min": round(min(hours * 3600, now - min(buckets)) / 60),
+        "buy_total": round(sum(z[0] for z in zones.values()), 2),
+        "sell_total": round(sum(z[1] for z in zones.values()), 2),
+        "trades": sum(z[2] for z in zones.values()), "zones": rows[:6]})
 
 
 def _rsi_close_for(closes, period, target):
@@ -1300,13 +1610,23 @@ async def api_journal(request):
     for (coin_, label), es in groups.items():
         row = {"coin": coin_, "label": label, "n": len(es)}
         for h in ("1h", "4h", "1d"):
-            vals = sorted(e["out"][h] for e in es if h in (e.get("out") or {}))
+            vals = sorted(e["out"][h] for e in es if (e.get("out") or {}).get(h) is not None)
             if vals:
                 row[h] = {"n": len(vals),
                           "win": round(100.0 * sum(1 for v in vals if v > 0) / len(vals)),
                           "med": round(vals[len(vals) // 2], 2)}
         stats.append(row)
     stats.sort(key=lambda r: -r["n"])
+    # what the market does on its own: share of ALL its recent 4h candles that
+    # rose. A setup that is green less often than this adds nothing.
+    for coin_ in {r["coin"] for r in stats[:8]}:
+        cs = closed_only(await get_candles(request.app["session"], coin_, "4h",
+                                           live=False, background=True))
+        if len(cs) >= 60:
+            usual = round(100.0 * sum(1 for c in cs if c["c"] > c["o"]) / len(cs))
+            for r in stats:
+                if r["coin"] == coin_:
+                    r["usual4h"] = usual
     return web.json_response({"entries": JOURNAL[-100:][::-1], "stats": stats})
 
 
@@ -1343,8 +1663,7 @@ async def fetch_ctx(session, coins):
     dexes = sorted(set(c.split(":")[0] for c in coins if ":" in c))
     for dex in dexes:
         try:
-            async with session.post(HL_INFO, json={"type": "metaAndAssetCtxs", "dex": dex}) as r:
-                m = await r.json()
+            m = await hl_info(session, {"type": "metaAndAssetCtxs", "dex": dex})
             names = [a["name"] for a in m[0]["universe"]]
             for i, name in enumerate(names):
                 if name in coins:
@@ -1357,32 +1676,48 @@ async def fetch_ctx(session, coins):
     return out
 
 
-# candle cache so the daemon doesn't re-fetch every poll (closed candles change per bar)
-_candles_cache = {}
+# Candle cache. A finished candle never changes, so alerts that wait for the
+# close only need one download per candle; live ones refresh every 30 s.
+_candles_cache = {}  # (coin, tf) -> (fetched at, candles)
+_candles_retry = {}  # (coin, tf) -> don't ask again before
 _CANDLE_DAYS = {"1m": 1, "5m": 8, "1h": 20, "4h": 60, "1d": 220, "1w": 1500}
+_TF_SEC = {"1m": 60, "5m": 300, "1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800}
 
 
-async def get_candles(session, coin, interval):
-    key = (coin, interval)
-    now = time.time()
+async def get_candles(session, coin, interval, live=True, background=False):
+    """Candles oldest first; "done" marks the ones that had closed when they were
+    downloaded. If a download fails the last good candles are returned, or []
+    when there are none: an empty list means "unknown", never "false"."""
+    key, now = (coin, interval), time.time()
+    tf = _TF_SEC.get(interval, 14400)
     ent = _candles_cache.get(key)
-    if ent and now - ent[0] < 30:
-        return ent[1]
-    days = _CANDLE_DAYS.get(interval, 60)
+    if ent:
+        closed_since = now - now % tf > ent[0] - 3  # a candle closed after the download
+        if not closed_since and now - ent[0] < (30 if live else 900):
+            return ent[1]
+    if now < _candles_retry.get(key, 0):
+        return ent[1] if ent else []
     end = int(now * 1000)
-    body = {"type": "candleSnapshot", "req": {"coin": coin, "interval": interval,
-                                              "startTime": end - days * 86400 * 1000, "endTime": end}}
-    candles = []
+    days = _CANDLE_DAYS.get(interval, 60)
     try:
-        async with session.post(HL_INFO, json=body) as r:
-            data = await r.json()
-        candles = [{"t": c["t"], "o": float(c["o"]), "h": float(c["h"]),
-                    "l": float(c["l"]), "c": float(c["c"]), "v": float(c["v"])}
-                   for c in (data or [])]
+        data = await hl_info(session, {"type": "candleSnapshot", "req": {
+            "coin": coin, "interval": interval,
+            "startTime": end - days * 86400 * 1000, "endTime": end}}, background)
+        if not data:
+            raise RuntimeError("no candles returned")
+        candles = [{"t": c["t"], "o": float(c["o"]), "h": float(c["h"]), "l": float(c["l"]),
+                    "c": float(c["c"]), "v": float(c["v"]), "done": c["t"] + tf * 1000 <= end}
+                   for c in data]
     except Exception as e:
         print("get_candles error", coin, interval, e)
+        _candles_retry[key] = now + 10
+        return ent[1] if ent else []
     _candles_cache[key] = (now, candles)
     return candles
+
+
+def closed_only(candles):
+    return [c for c in candles if c.get("done")]
 
 
 # --- indicator math (mirrors the front-end) ---
@@ -1567,15 +1902,15 @@ def ctx_from(l, cx, candle_map, tf=None):
     tf = tf or l.get("timeframe", "4h")
     confirm = l.get("confirm", "close")
     cdata = candle_map.get((l["coin"], tf), [])
-    cc = cdata[:-1] if (confirm == "close" and len(cdata) >= 2) else cdata
+    cc = closed_only(cdata) if confirm == "close" else cdata
     mark = cx.get("px")
-    if confirm == "close" and cc:
-        price = cc[-1]["c"]
+    if confirm == "close":
+        price = cc[-1]["c"] if cc else None
     elif mark is not None:
         price = mark
     else:
         price = cc[-1]["c"] if cc else None
-    return {"price": price, "closes": [c["c"] for c in cc], "candles": cc,
+    return {"price": price, "mark": mark, "closes": [c["c"] for c in cc], "candles": cc,
             "funding": cx.get("funding") or 0.0, "oi": cx.get("oi") or 0.0}
 
 
@@ -1679,11 +2014,12 @@ def eval_condition(cond, ctx):
             return (cw - price) / price * 100.0 >= float(cond.get("value", 3))
         if t == "buywall":
             # combined buy wall of >= $minM within pct% below price (support)
+            # the book is live, so compare it with the live price, not the last close
             bk = ctx.get("book") or {}
+            price = ctx.get("mark") or price
             mn = float(cond.get("min", 1)) * 1e6
             pct = float(cond.get("pct", 1.5))
-            return any(b["px"] < price
-                       and (price - b["px"]) / price * 100.0 <= pct
+            return any((price - b["px"]) / price * 100.0 <= pct
                        and b["notional"] >= mn
                        for b in bk.get("bids") or [])
         if t == "nosellwall":
@@ -1692,10 +2028,10 @@ def eval_condition(cond, ctx):
             bk = ctx.get("book") or {}
             if not bk or bk.get("error") or bk.get("asks") is None:
                 return False
+            price = ctx.get("mark") or price
             mn = float(cond.get("min", 3)) * 1e6
             pct = float(cond.get("pct", 1.0))
-            return not any(a["px"] > price
-                           and (a["px"] - price) / price * 100.0 <= pct
+            return not any((a["px"] - price) / price * 100.0 <= pct
                            and a["notional"] >= mn
                            for a in bk.get("asks") or [])
         if t == "session":
@@ -1828,6 +2164,17 @@ def cond_text(c):
     return str(t)
 
 
+def esc(v):
+    """Telegram reads messages as HTML and refuses one with a loose < or &."""
+    return html.escape(str(v), quote=False)
+
+
+def chart_link(coin):
+    """Link that opens this chart, once the app has learned its own address."""
+    base = SETTINGS.get("public_url")
+    return f'\n<a href="{html.escape(base)}/?coin={quote(coin)}">Open chart</a>' if base else ""
+
+
 def _px_text(v):
     """Never let a missing price crash alert formatting — a crash there would
     re-fire every poll and silently block the whole delivery cycle."""
@@ -1835,44 +2182,94 @@ def _px_text(v):
 
 
 def format_confluence_alert(l, ctx):
-    desc = "\n".join("✔ " + cond_text(c) for c in (l.get("conditions") or []))
+    desc = "\n".join("✔ " + esc(cond_text(c)) for c in (l.get("conditions") or []))
     extra = f"price {_px_text(ctx.get('price'))}"
     if any(c.get("type") == "funding" for c in (l.get("conditions") or [])):
         extra += f" · funding {ctx['funding'] * 100:.4f}%/hr"
-    return (f"🔔🔗 <b>{l['coin']}</b> confluence met ({l.get('timeframe', '4h')}"
+    return (f"🔔🔗 <b>{esc(l['coin'].split(':')[-1])}</b> confluence met ({l.get('timeframe', '4h')}"
             f"{', close' if l.get('confirm') == 'close' else ''})\n{desc}\n{extra}"
-            + (f"\n📝 {l['note']}" if l.get("note") else ""))
+            + (f"\n📝 {esc(l['note'])}" if l.get("note") else "") + chart_link(l["coin"]))
 
 
 def format_score_alert(l, conds, results, ctx, thr):
     """Checklist message: which conditions scored and which didn't."""
     score = sum(1 for r in results if r)
-    rows = "\n".join(("✔ " if r else "✘ ") + cond_text(c)
+    rows = "\n".join(("✔ " if r else "✘ ") + esc(cond_text(c))
                      for c, r in zip(conds, results))
-    return (f"🎯 <b>{l['coin']}</b> setup score <b>{score}/{len(conds)}</b> "
+    return (f"🎯 <b>{esc(l['coin'].split(':')[-1])}</b> setup score <b>{score}/{len(conds)}</b> "
             f"(need {thr}, {l.get('timeframe', '4h')}"
             f"{', close' if l.get('confirm') == 'close' else ''})\n{rows}\n"
             f"price {_px_text(ctx.get('price'))}"
-            + (f"\n📝 {l['note']}" if l.get("note") else ""))
+            + (f"\n📝 {esc(l['note'])}" if l.get("note") else "") + chart_link(l["coin"]))
 
 
 async def send_telegram(session, text):
-    """Return True only when Telegram confirms delivery (ok:true). Any network
-    error, timeout, or non-ok response returns False so the caller re-queues it."""
+    """(outcome, seconds to wait). "sent": Telegram confirmed it. "refused": this
+    message will never be accepted. "later": network trouble or rate limit."""
     if not (TG_TOKEN and TG_CHAT):
         print("[telegram disabled] " + text)
-        return True  # no creds -> undeliverable; don't grow the queue forever
+        return "sent", 0
     url = f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage"
+    plain = html.unescape(re.sub(r"<[^>]+>", "", text))[:4000]
+    body = {"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML"}
+    if len(text) > 4000:
+        body = {"chat_id": TG_CHAT, "text": plain}
     try:
-        async with session.post(url, json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML"},
-                                timeout=ClientTimeout(total=15)) as r:
-            data = await r.json()
-        if not data.get("ok"):
-            print("telegram not ok:", data.get("description"))
-        return bool(data.get("ok"))
+        for attempt in (1, 2):
+            async with session.post(url, json=dict(body, disable_web_page_preview=True)) as r:
+                data = await r.json(content_type=None)
+            if data.get("ok"):
+                _tg["ok"], _tg["error"] = time.time(), None
+                return "sent", 0
+            code, why = data.get("error_code"), str(data.get("description"))
+            print("telegram not ok:", code, why)
+            _tg["error"] = why
+            if code == 400 and "chat not found" not in why:
+                if attempt == 1 and "parse_mode" in body:
+                    body = {"chat_id": TG_CHAT, "text": plain}  # deliver it unformatted
+                    continue
+                return "refused", 0
+            return "later", int((data.get("parameters") or {}).get("retry_after") or 0)
     except Exception as e:
-        print("telegram error", e)
-        return False
+        print("telegram error", type(e).__name__)
+        _tg["error"] = "couldn't reach Telegram"
+    return "later", 0
+
+
+_tg = {"ok": None, "error": None}
+
+
+async def outbox_loop(app):
+    """Deliver queued messages in order, apart from the alert checks so a slow
+    Telegram can't hold those up. Waits longer after each failure."""
+    session, wait = app["session"], 5
+    while True:
+        pause = 1
+        try:
+            if PENDING:
+                m = PENDING[0]
+                late = time.time() - m["t"]
+                text = m["text"]
+                if late > 600:
+                    text = f"⏰ Delayed {_ago(late)}\n" + text
+                outcome, after = await send_telegram(session, text)
+                if outcome == "later":
+                    pause = max(after, wait)
+                    wait = min(wait * 2, 300)
+                else:
+                    if outcome == "refused":
+                        _set_aside([m["text"]])
+                    PENDING.remove(m)
+                    save_outbox()
+                    wait = 5
+        except Exception as e:
+            print("outbox_loop error", e)
+            pause = 10
+        await asyncio.sleep(pause)
+
+
+def _ago(sec):
+    return f"{sec / 3600:.0f}h" if sec >= 5400 else f"{sec / 60:.0f} min"
 
 
 def format_alert(l, px, prev, side, target=None, label=None):
@@ -1884,9 +2281,9 @@ def format_alert(l, px, prev, side, target=None, label=None):
         what = f"fib <b>{label}</b> @ <b>{target:.6g}</b>"
     else:
         what = f"<b>{l['price']:g}</b>"
-    return (f"🔔 <b>{l['coin']}</b> crossed {arrow} {what}\n"
+    return (f"🔔 <b>{esc(l['coin'].split(':')[-1])}</b> crossed {arrow} {what}\n"
             f"price: {px:g}  ({prev} → {side})"
-            + (f"\n📝 {l['note']}" if l.get("note") else ""))
+            + (f"\n📝 {esc(l['note'])}" if l.get("note") else "") + chart_link(l["coin"]))
 
 
 def effective_level_price(l, now_s):
@@ -1926,7 +2323,34 @@ def evaluate_cross(prev_side, price, level):
     return side, fire
 
 
+# After a level alert the level stays quiet until price has moved this far from
+# it. Without that, a price hovering at a level sends a message every 5 seconds.
+QUIET_PCT = 0.15
+# A setup that switches on and off while a candle is forming repeats at most
+# once per this many seconds.
+SETUP_QUIET = 900
+
+
+def check_target(l, label, price, target):
+    """Update the arming state of one price target; True when it should alert."""
+    sides, hot = l.setdefault("sides", {}), l.setdefault("hot", {})
+    if hot.get(label) and l.get("confirm") != "close":
+        if abs(price - target) / target * 100 < QUIET_PCT:
+            return False
+        # left the band on the other side than announced -> that is a new cross
+        hot[label] = False
+    side, fire = evaluate_cross(sides.get(label), price,
+                                {"price": target, "direction": l.get("direction", "cross")})
+    sides[label] = side
+    if fire:
+        hot[label] = True
+    return fire
+
+
 _JSAVE = [0.0]  # last journal save (throttle for dd/up updates)
+
+
+_alert_state = {"checked": None, "waiting": {}}  # waiting: alert id -> reason
 
 
 async def alert_loop(app):
@@ -1935,9 +2359,10 @@ async def alert_loop(app):
           f"telegram {'ON' if TG_TOKEN and TG_CHAT else 'OFF'})")
     # heartbeat so you KNOW the moment a new deploy is live + how many alerts are armed
     armed = sum(1 for l in LEVELS if l.get("alert_enabled"))
-    await send_telegram(session, f"✅ <b>HL Chart</b> daemon online — {armed} alert(s) armed.")
+    queue_message(f"✅ <b>HL Chart</b> daemon online — {armed} alert(s) armed.")
     while True:
         try:
+            _alert_state["checked"] = time.time()
             async with levels_lock:
                 active = [l for l in LEVELS if l.get("alert_enabled")]
             # journal entries whose +1h/+4h/+1d outcome is now measurable also
@@ -1966,29 +2391,46 @@ async def alert_loop(app):
             if active:
                 # prefetch candles (incl. per-condition timeframes) and, where
                 # conditions need them, option levels + the live order book
-                tf_needs = set()
+                tf_needs, live_tfs = set(), set()
                 opt_coins, book_coins = set(), set()
                 for l in active:
                     if l.get("kind") in ("confluence", "score") or l.get("confirm") == "close":
                         tf_needs.add((l["coin"], l.get("timeframe", "4h")))
+                        if l.get("confirm") != "close":
+                            live_tfs.add((l["coin"], l.get("timeframe", "4h")))
                     if l.get("kind") in ("confluence", "score"):
                         for c in (l.get("conditions") or []):
                             if c.get("tf"):
                                 tf_needs.add((l["coin"], c["tf"]))
+                                if l.get("confirm") != "close":
+                                    live_tfs.add((l["coin"], c["tf"]))
                             if c.get("type") in ("opt", "optroom"):
                                 opt_coins.add(l["coin"])
                             if c.get("type") in ("buywall", "nosellwall"):
                                 book_coins.add(l["coin"])
                 candle_map = {}
                 for cn, tf in tf_needs:
-                    candle_map[(cn, tf)] = await get_candles(session, cn, tf)
+                    candle_map[(cn, tf)] = await get_candles(session, cn, tf, live=(cn, tf) in live_tfs)
                 opt_map = {c: await get_option_levels_cached(c) for c in opt_coins}
                 book_map = {c: await get_book_cached(session, c) for c in book_coins}
 
-                outbox, changed = [], False
+                outbox, changed, waiting = [], False, {}
                 for l in active:
                     cx = ctxs.get(l["coin"])
-                    if not cx:
+                    # Missing data means "unknown": leave the alert exactly as it
+                    # was. Treating it as "not met" made alerts fire again.
+                    missing = None if cx else "price"
+                    if cx and (l.get("kind") in ("confluence", "score") or l.get("confirm") == "close"):
+                        tfs = {l.get("timeframe", "4h")} | {
+                            c["tf"] for c in (l.get("conditions") or []) if c.get("tf")}
+                        if not all(candle_map.get((l["coin"], tf)) for tf in tfs):
+                            missing = "candles"
+                        elif (book_map.get(l["coin"]) or {}).get("error") and any(
+                                c.get("type") in ("buywall", "nosellwall")
+                                for c in (l.get("conditions") or [])):
+                            missing = "order book"
+                    if missing:
+                        waiting[l["id"]] = missing
                         continue
                     # ---- confluence (ALL conditions) / score (≥ threshold points) ----
                     if l.get("kind") in ("confluence", "score"):
@@ -2027,6 +2469,7 @@ async def alert_loop(app):
                             l["last_met"] = met
                             changed = True
                             if met and not muted():
+                                l["last_fired"] = int(time.time())
                                 outbox.append(msg)
                                 journal_add(l["coin"], jlabel, ctx["price"], jwhy)
                                 if l.get("repeat", "always") == "once":
@@ -2035,7 +2478,10 @@ async def alert_loop(app):
                         if met != prev:
                             l["last_met"] = met
                             changed = True
-                        if met and not prev and not muted():  # edge: conditions/score just became true
+                        quiet = (l.get("confirm") != "close"
+                                 and time.time() - (l.get("last_fired") or 0) < SETUP_QUIET)
+                        if met and not prev and not quiet and not muted():  # just became true
+                            l["last_fired"] = int(time.time())
                             outbox.append(msg)
                             journal_add(l["coin"], jlabel, ctx["price"], jwhy)
                             if l.get("repeat", "always") == "once":
@@ -2043,22 +2489,28 @@ async def alert_loop(app):
                         continue
                     # ---- level / line / fib (optionally candle-close confirmed) ----
                     if l.get("confirm") == "close":
-                        cd = candle_map.get((l["coin"], l.get("timeframe", "4h")), [])
-                        px = cd[-2]["c"] if len(cd) >= 2 else cx.get("px")
+                        cd = closed_only(candle_map[(l["coin"], l.get("timeframe", "4h"))])
+                        px = cd[-1]["c"] if cd else None
                     else:
                         px = cx.get("px")
                     if px is None:
                         continue
-                    sides = l.setdefault("sides", {})
                     for label, target in level_targets(l, time.time()):
-                        prev = sides.get(label)
-                        side, fire = evaluate_cross(
-                            prev, px, {"price": target, "direction": l.get("direction", "cross")})
-                        if side != prev:
-                            sides[label] = side
+                        if not target or target <= 0:
+                            continue
+                        before = (l.get("sides", {}).get(label), l.get("hot", {}).get(label))
+                        fire = check_target(l, label, px, target)
+                        prev, side = before[0], l["sides"][label]
+                        if before != (side, l["hot"].get(label)):
                             changed = True
                         if fire and not muted():
-                            outbox.append(format_alert(l, px, prev, side, target, label))
+                            text = format_alert(l, px, prev, side, target, label)
+                            if l.get("wall"):
+                                now_usd = await wall_size_now(session, l["coin"], l["wall"])
+                                if now_usd is not None:
+                                    text += (f"\n🧱 Orders there now: {_money(now_usd)} "
+                                             f"(was {_money(l['wall']['ntl'])})")
+                            outbox.append(text)
                             journal_add(l["coin"], l.get("note")
                                         or f"{'▲' if side == 'above' else '▼'} {label} {target:g}", px,
                                         await snapshot_why(session, l["coin"], cx))
@@ -2066,33 +2518,34 @@ async def alert_loop(app):
                                 l["alert_enabled"] = False
                                 changed = True
                                 break
+                _alert_state["waiting"] = waiting
                 if changed:
                     async with levels_lock:
                         save_levels(LEVELS)
-                if outbox:
-                    PENDING.extend(outbox)
-                    save_outbox()
+                for text in outbox:
+                    queue_message(text)
+            else:
+                _alert_state["waiting"] = {}
             # fill in journal outcomes that just became measurable (+1h/+4h/+1d)
             if due:
                 jch = False
-                for e, h in due:
-                    px = (ctxs.get(e["coin"]) or {}).get("px")
-                    if px and e.get("price"):
+                for e, h in due[:5]:
+                    at = e["ts"] + J_HORIZONS[h]
+                    if time.time() - at < 60:
+                        px = (ctxs.get(e["coin"]) or {}).get("px")
+                    else:  # the server was off at that moment: look the price up
+                        try:
+                            px = await price_at(session, e["coin"], at)
+                        except Exception as err:
+                            print("journal price lookup failed", err)
+                            continue
+                    if e.get("price"):
+                        # None = no trade data for that moment; never guessed
                         e.setdefault("out", {})[h] = round(
-                            (px - e["price"]) / e["price"] * 100.0, 3)
+                            (px - e["price"]) / e["price"] * 100.0, 3) if px else None
                         jch = True
                 if jch:
                     save_journal()
-            # Always flush the durable queue (also retries anything left from a
-            # previous failed send / restart). Keep whatever Telegram didn't confirm.
-            if PENDING:
-                still = []
-                for msg in PENDING:
-                    if not await send_telegram(session, msg):
-                        still.append(msg)
-                if len(still) != len(PENDING):
-                    PENDING[:] = still
-                    save_outbox()
         except Exception as e:
             print("alert_loop error", e)
         await asyncio.sleep(POLL_SECONDS)
@@ -2119,8 +2572,7 @@ async def _top_coins(session, top_n):
     uni = ctxarr = None
     for attempt in (1, 2):
         try:
-            async with session.post(HL_INFO, json={"type": "metaAndAssetCtxs", "dex": "xyz"}) as r:
-                m = await r.json()
+            m = await hl_info(session, {"type": "metaAndAssetCtxs", "dex": "xyz"}, background=True)
             uni, ctxarr = m[0]["universe"], m[1]
             break
         except Exception as e:
@@ -2152,7 +2604,7 @@ async def scan_setups(session, top_n=12):
     for _vol, name, c in rows:
         cx = {"px": _f(c.get("markPx")), "funding": _f(c.get("funding")) or 0.0,
               "oi": _f(c.get("openInterest")) or 0.0}
-        why = await snapshot_why(session, name, cx)
+        why = await snapshot_why(session, name, cx, background=True)
         if why:
             score = sum(1 for w in why if w.startswith("✔"))
             out.append((score, name, cx["px"],
@@ -2193,8 +2645,8 @@ async def scan_trend(session, top_n, tf, mode):
         return None
     out = []
     for _vol, name, c in rows:
-        candles = await get_candles(session, name, tf)
-        closes = [x["c"] for x in candles[:-1]] if len(candles) > 1 else []
+        candles = await get_candles(session, name, tf, live=False, background=True)
+        closes = [x["c"] for x in closed_only(candles)]
         state, dist = _trend_state(closes)
         if state is None:
             continue
@@ -2214,7 +2666,7 @@ def format_scan(results, top_n):
     for score, name, px, misses in results:
         if score >= 4 and shown < 8:
             icon = "🟢" if score >= 5 else "🟡"
-            miss = f" — needs: {', '.join(misses)}" if misses else ""
+            miss = f" — needs: {esc(', '.join(misses))}" if misses else ""
             lines.append(f"{icon} <b>{name.split(':')[-1]}</b> {score}/6 @ {_px_text(px)}{miss}")
             shown += 1
     if not shown:
@@ -2263,8 +2715,7 @@ async def daily_scan_loop(app):
                     results = await scan_setups(session, SCAN_TOP_N)
                     if results is not None:
                         if not muted():
-                            PENDING.append(format_scan(results, SCAN_TOP_N))
-                            save_outbox()
+                            queue_message(format_scan(results, SCAN_TOP_N))
                         SETTINGS["last_scan"] = today
                         save_settings()
         except Exception as e:
@@ -2299,12 +2750,47 @@ async def option_history_loop(app):
 
 
 # ---------- app wiring ----------
+async def api_old_messages(request):
+    """Messages set aside because they couldn't be delivered in time.
+    POST {"action": "send" | "delete"}: nothing happens to them until asked."""
+    action = (await request.json()).get("action")
+    old = read_state(OUTBOX_OLD_FILE, list, [])
+    if action not in ("send", "delete"):
+        return web.json_response({"error": "unknown action"}, status=400)
+    if action == "send" and old:
+        chunk = ""
+        for m in old:
+            text = esc(html.unescape(re.sub(r"</?b>", "", m)))[:1500]
+            if chunk and len(chunk) + len(text) > 3000:
+                queue_message("📦 <b>Old undelivered alerts</b>\n\n" + chunk)
+                chunk = ""
+            chunk += text + "\n\n"
+        queue_message("📦 <b>Old undelivered alerts</b>\n\n" + chunk)
+    write_text_safe(OUTBOX_OLD_FILE, "[]")
+    return web.json_response({"done": len(old)})
+
+
+async def api_health(request):
+    """Is the alert engine alive? Shown at the top of the 🔔 panel."""
+    now = time.time()
+    age = lambda t: round(now - t) if t else None
+    return web.json_response({
+        "checked_s": age(_alert_state["checked"]), "waiting": _alert_state["waiting"],
+        "telegram": bool(TG_TOKEN and TG_CHAT), "telegram_error": _tg["error"],
+        "queued": len(PENDING), "old_unsent": len(read_state(OUTBOX_OLD_FILE, list, [])),
+        "stream_s": age(_stream["last"] if _stream["since"] else None)})
+
+
 async def on_startup(app):
-    app["session"] = ClientSession(connector=TCPConnector(ssl=_ssl_context()))
+    # A request that hangs would hold up every alert (aiohttp waits 5 minutes).
+    app["session"] = ClientSession(connector=TCPConnector(ssl=_ssl_context()),
+                                   timeout=ClientTimeout(total=12))
     app["alert_task"] = asyncio.create_task(alert_loop(app))
     app["opthist_task"] = asyncio.create_task(option_history_loop(app))
     app["scan_task"] = asyncio.create_task(daily_scan_loop(app))
     app["whale_task"] = asyncio.create_task(whale_ws_loop(app))
+    app["tick_task"] = asyncio.create_task(stream_tick_loop(app))
+    app["outbox_task"] = asyncio.create_task(outbox_loop(app))
 
 
 async def on_cleanup(app):
@@ -2312,6 +2798,10 @@ async def on_cleanup(app):
     app["opthist_task"].cancel()
     app["scan_task"].cancel()
     app["whale_task"].cancel()
+    app["tick_task"].cancel()
+    app["outbox_task"].cancel()
+    save_stream_state()
+    save_journal()
     await app["session"].close()
 
 
@@ -2345,6 +2835,8 @@ def make_app():
         web.get("/api/journal", api_journal),
         web.get("/api/scorezone", api_score_zone),
         web.get("/api/scan", api_scan),
+        web.get("/api/health", api_health),
+        web.post("/api/oldmessages", api_old_messages),
     ])
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)

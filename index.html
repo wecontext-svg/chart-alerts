@@ -97,7 +97,7 @@
   .wlrow .wx:hover{color:var(--red);background:#ef535018;}
   #whPop{width:235px;right:8px;top:calc(var(--top) + 6px);}
   /* ⚖️ order-book $ dominance meter (chart overlay) */
-  #domMeter{display:none;position:absolute;top:calc(var(--top) + 40px);left:8px;z-index:20;background:#141a26ee;border:1px solid var(--border2);border-radius:10px;padding:8px 10px;box-shadow:var(--shadow);min-width:240px;backdrop-filter:blur(4px);}
+  #domMeter{display:none;position:absolute;top:calc(var(--top) + 8px);left:8px;z-index:20;background:#141a26ee;border:1px solid var(--border2);border-radius:10px;padding:8px 10px;box-shadow:var(--shadow);min-width:240px;backdrop-filter:blur(4px);}
   #domMeter.on{display:block;}
   #domMeter .dm-bar{height:8px;border-radius:4px;background:var(--red);overflow:hidden;margin:6px 0 4px;}
   #domMeter #dmFill{height:100%;background:var(--green);width:50%;transition:width .4s ease;}
@@ -136,6 +136,7 @@
   /* panel geometry */
   #alerts{width:262px;right:8px;top:calc(var(--top) + 6px);}
   #alList{max-height:calc(100vh - 300px);overflow-y:auto;margin-top:2px;}
+  #indPop{width:260px;}
   #obPop{width:225px;right:8px;top:calc(var(--top) + 6px);}
   #jrnPop{width:305px;right:8px;top:calc(var(--top) + 6px);max-height:82vh;overflow:auto;}
   #confPop{width:330px;right:8px;top:calc(var(--top) + 6px);max-height:82vh;overflow:auto;}
@@ -181,10 +182,9 @@
   #strip .l2{color:var(--muted);}
   #strip .ohlc{align-self:center;margin-left:auto;padding:0 10px;font-size:11.5px;overflow:hidden;}
   .up{color:var(--green)!important;}.dn{color:var(--red)!important;}.wn{color:var(--gold)!important;}
-  /* indicator chips sit on the chart, top left */
-  #chips{position:absolute;top:calc(var(--top) + 6px);left:8px;right:80px;z-index:16;display:flex;gap:5px;flex-wrap:wrap;pointer-events:none;}
-  #chips .chip{pointer-events:auto;background:#121722e6;}
-  #chips.chidden{display:none;}
+  /* active indicators, listed in the Indicator panel so the chart stays clear */
+  #chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;}
+  #chips .chip.sel{border-color:var(--accent);}
   .quick{display:inline-flex;gap:4px;}
   .quick b{background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);padding:4px 10px;color:var(--muted);cursor:pointer;font-weight:700;}
   .quick b:hover{color:var(--text);border-color:var(--border2);}
@@ -192,7 +192,7 @@
   #drawBtn{display:none;}
   #clrM,#dot{display:none!important;}
   /* what to do next while a drawing tool is active */
-  #hint{position:absolute;top:calc(var(--top) + 40px);left:50%;transform:translateX(-50%);z-index:17;display:none;align-items:center;gap:10px;background:#16243df2;border:1px solid #2f5590;border-radius:10px;padding:7px 8px 7px 13px;font-size:12.5px;width:max-content;max-width:calc(100vw - 24px);box-shadow:var(--shadow);}
+  #hint{position:absolute;top:calc(var(--top) + 8px);left:50%;transform:translateX(-50%);z-index:17;display:none;align-items:center;gap:10px;background:#16243df2;border:1px solid #2f5590;border-radius:10px;padding:7px 8px 7px 13px;font-size:12.5px;width:max-content;max-width:calc(100vw - 24px);box-shadow:var(--shadow);}
   #hint.on{display:flex;}
   #hint button{background:#ffffff1a;border:0;color:#fff;border-radius:6px;font:inherit;font-weight:600;padding:5px 10px;cursor:pointer;}
   #trPop{width:320px;left:8px;top:calc(var(--top) + 6px);}
@@ -233,7 +233,7 @@
     #wlBtn,#drawBtn{display:inline-flex;height:38px;width:40px;padding:0;font-size:16px;}
     .tf{flex:1 1 100%!important;height:32px;order:5;}
     .tf b{flex:1;padding:0;display:flex;align-items:center;justify-content:center;font-size:14px;}
-    #toast{top:calc(var(--top) + 44px);bottom:auto;}
+    #toast{top:calc(var(--top) + 8px);bottom:auto;}
     #strip button{flex:1 1 0;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:0 8px;font-size:12px;line-height:1.3;}
     #strip button:last-of-type{border-right:0;}
     #strip button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;}
@@ -244,11 +244,8 @@
     #barActions .add .lbl{display:block;font-size:10px;font-weight:500;}
     #barActions .add.on{background:#1f6feb33;border-color:transparent;color:#9cc5ff;}
     #alN{position:absolute;top:1px;right:4px;}
-    #chips{flex-wrap:nowrap;overflow-x:auto;right:64px;scrollbar-width:none;pointer-events:auto;}
-    #chips::-webkit-scrollbar{display:none;}
-    #chips:empty{pointer-events:none;}
-    .chip{flex:0 0 auto;padding:5px 5px 5px 8px;font-size:12px;}
-    .chip .x{padding:3px 7px;}
+    .chip{padding:8px 5px 8px 11px;font-size:14px;}
+    .chip .x{padding:4px 9px;}
     /* popovers become bottom sheets */
     .pop{left:0!important;right:0!important;top:auto!important;bottom:var(--bb)!important;width:auto!important;
          border-radius:16px 16px 0 0;max-height:62vh;overflow:auto;padding:14px 16px 16px;}
@@ -302,7 +299,6 @@
   <span class="ohlc" id="ohlc"></span>
 </div>
 <div id="chart"></div>
-<div id="chips"></div>
 <div id="hint"><span id="hintT"></span><button id="hintX">Cancel</button></div>
 <div class="pop" id="trPop">
   <div class="ph"><b>Trend vs EMA</b><span class="cx" data-close="trPop">✕</span></div>
@@ -315,8 +311,9 @@
 <div id="liveBadge" class="lv-off"><span class="lvdot"></span>connecting…</div>
 
 <div class="pop" id="indPop">
-  <div class="ph"><b>+ƒ Indicator</b><span class="cx" data-close="indPop">✕</span></div>
-  <label>Indicator</label>
+  <div class="ph"><b>+ƒ Indicators</b><span class="cx" data-close="indPop">✕</span></div>
+  <div id="chips"></div>
+  <label id="pTypeL">Add indicator</label>
   <select id="pType"></select>
   <div id="pParams"></div>
   <label>Color</label><input type="color" id="pColor" value="#f5a623" style="height:30px;padding:2px">
@@ -333,7 +330,9 @@
   </div>
   <div class="btnrow"><button class="add" id="muteBtn"></button><button class="add" id="testBtn">✈️ Test Telegram</button></div>
   <div id="testRes" class="mut" style="margin-bottom:4px"></div>
+  <div id="health" class="mut" style="margin-bottom:4px"></div>
   <div id="alList"></div>
+  <div id="alOther"></div>
 </div>
 
 <div class="pop" id="confPop">
@@ -358,29 +357,34 @@
 <div class="pop" id="obPop">
   <div class="ph"><b>📊 Order-book walls</b><span class="cx" data-close="obPop">✕</span></div>
   <div class="pp"><div><label>Zone width</label><select id="obAgg"><option value="4">Tight</option><option value="3" selected>Medium</option><option value="2">Wide</option></select></div>
-  <div><label>Min wall $</label><input type="number" id="obMin" value="1000000" step="500000" min="0"></div></div>
-  <div class="mut" style="margin-top:6px">combined orders per price zone · 🟢 buy = longs · 🔴 sell = shorts</div>
-  <button class="go" id="obGo">Show walls (live)</button>
-  <button class="add" id="obAlertGo" style="width:100%;margin-top:6px">🔔 Show + alert biggest walls</button>
-  <button class="add" id="domBtn" style="width:100%;margin-top:6px">⚖️ $ dominance meter (live)</button>
+  <div><label>Min wall $</label><input type="number" id="obMin" placeholder="auto" step="500000" min="0"></div></div>
+  <div class="mut" style="margin-top:6px">Orders waiting in the book, drawn where price reaches them first. 4× = four times bigger than the zones around it. Orders can be cancelled at any moment.</div>
+  <button class="go" id="obGo">Show walls</button>
+  <button class="add" id="obAlertGo" style="width:100%;margin-top:6px">🔔 Alert me at the biggest walls</button>
+  <button class="add" id="obDel" style="width:100%;margin-top:6px;display:none">Delete saved wall alerts</button>
+  <button class="add" id="domBtn" style="width:100%;margin-top:6px">⚖️ Buyers vs sellers meter</button>
 </div>
 
 <div class="pop" id="ftPop">
   <div class="ph"><b>⚡ Filled orders</b><span class="cx" data-close="ftPop">✕</span></div>
-  <div class="pp"><div><label>Zone width</label><select id="ftAgg"><option value="4">Tight</option><option value="3" selected>Medium</option><option value="2">Wide</option></select></div>
-  <div><label>Min zone $</label><input type="number" id="ftMin" value="50000" step="25000" min="0"></div></div>
-  <div class="mut" style="margin-top:6px">where trades EXECUTED · 🟢 buys · 🔴 sells · keeps accumulating while on (up to 4h) — leave it running to build the picture</div>
-  <button class="go" id="ftGo">Show fills (live)</button>
+  <div class="pp"><div><label>Period</label><select id="ftHrs"><option value="1">Last hour</option><option value="4" selected>Last 4 hours</option><option value="24">Last 24 hours</option></select></div>
+  <div><label>Zone width</label><select id="ftAgg"><option value="4">Tight</option><option value="3" selected>Medium</option><option value="2">Wide</option></select></div></div>
+  <label>Min zone $</label><input type="number" id="ftMin" placeholder="auto" step="25000" min="0">
+  <div class="mut" style="margin-top:6px">Prices where the most money traded. Green = mostly aggressive buyers, red = mostly aggressive sellers, grey = balanced. Recorded day and night.</div>
+  <div id="ftSum" style="margin-top:8px"></div>
+  <button class="go" id="ftGo">Show fills</button>
 </div>
 
 <div class="pop" id="whPop">
   <div class="ph"><b>🐋 Whale entries</b><span class="cx" data-close="whPop">✕</span></div>
-  <label>Show fills ≥ $</label><input type="number" id="whMin" value="100000" step="25000" min="0">
+  <label>Show entries of at least $</label><input type="number" id="whMin" value="100000" step="25000" min="0">
   <button class="go" id="whGo">Show on chart</button>
+  <div class="mut" style="margin-top:6px">One entry = everything one trader bought or sold without a pause, even if split into many orders. A sell can also be someone closing a long.</div>
+  <div id="whList" style="margin-top:8px"></div>
   <div style="border-top:1px solid var(--border);margin:10px 0 2px"></div>
-  <label>Telegram alert for fills ≥ $</label><input type="number" id="whAMin" value="250000" step="50000" min="0">
+  <label>Telegram alert for entries of at least $</label><input type="number" id="whAMin" value="250000" step="50000" min="0">
   <button class="add" id="whAlertGo" style="width:100%;margin-top:6px">🔔 Turn ON whale alerts</button>
-  <div class="mut" style="margin-top:6px">alerts watch ALL listed coins 24/7 (server-side) · max 1/min per coin · recorder saves fills ≥ $<span id="whFloor">25k</span></div>
+  <div class="mut" style="margin-top:6px">Watches all markets day and night, at most one message a minute per market. Entries from $<span id="whFloor">25k</span> are saved.</div>
 </div>
 
 <div class="pop" id="opPop">
@@ -412,6 +416,8 @@
 
 <script>
 const COINS={"AAPL":"xyz:AAPL","AMD":"xyz:AMD","AMZN":"xyz:AMZN","ARM":"xyz:ARM","ASML":"xyz:ASML","AVGO":"xyz:AVGO","BABA":"xyz:BABA","BB":"xyz:BB","BE":"xyz:BE","BIRD":"xyz:BIRD","BRENTOIL":"xyz:BRENTOIL","BX":"xyz:BX","CBRS":"xyz:CBRS","CL":"xyz:CL","COIN":"xyz:COIN","COPPER":"xyz:COPPER","COST":"xyz:COST","CRCL":"xyz:CRCL","CRWV":"xyz:CRWV","DELL":"xyz:DELL","DKNG":"xyz:DKNG","DRAM":"xyz:DRAM","EBAY":"xyz:EBAY","EUR":"xyz:EUR","EWJ":"xyz:EWJ","EWT":"xyz:EWT","EWY":"xyz:EWY","EWZ":"xyz:EWZ","GBP":"xyz:GBP","GME":"xyz:GME","GOLD":"xyz:GOLD","GOOGL":"xyz:GOOGL","HIMS":"xyz:HIMS","HOOD":"xyz:HOOD","HYUNDAI":"xyz:HYUNDAI","IBM":"xyz:IBM","INTC":"xyz:INTC","JP225":"xyz:JP225","JPY":"xyz:JPY","KR200":"xyz:KR200","LITE":"xyz:LITE","LLY":"xyz:LLY","META":"xyz:META","MINIMAX":"xyz:MINIMAX","MRVL":"xyz:MRVL","MSFT":"xyz:MSFT","MSTR":"xyz:MSTR","MU":"xyz:MU","NATGAS":"xyz:NATGAS","NBIS":"xyz:NBIS","NFLX":"xyz:NFLX","NOK":"xyz:NOK","NOW":"xyz:NOW","NVDA":"xyz:NVDA","ORCL":"xyz:ORCL","PALLADIUM":"xyz:PALLADIUM","PLATINUM":"xyz:PLATINUM","PLTR":"xyz:PLTR","PURRDAT":"xyz:PURRDAT","QCOM":"xyz:QCOM","QNT":"xyz:QNT","RIVN":"xyz:RIVN","RKLB":"xyz:RKLB","SILVER":"xyz:SILVER","SKHX":"xyz:SKHX","SKHYNIX":"xyz:SKHX","SMH":"xyz:SMH","SMSN":"xyz:SMSN","SNDK":"xyz:SNDK","SP500":"xyz:SP500","SPCX":"xyz:SPCX","STRC":"xyz:STRC","TSLA":"xyz:TSLA","TSM":"xyz:TSM","URNM":"xyz:URNM","USAR":"xyz:USAR","WDC":"xyz:WDC","XLE":"xyz:XLE","XYZ100":"xyz:XYZ100","ZHIPU":"xyz:ZHIPU","ZM":"xyz:ZM"};
+/* signed out (cookie expired): go to the sign-in page instead of failing silently */
+{const _f=window.fetch;window.fetch=async(...a)=>{const r=await _f(...a);if(r.status===401)location.href="/login";return r;};}
 const ITYPES={
   vwap:{n:"VWAP (session/week/month)",pane:"price",p:[{k:"anchor",l:"Anchor",sel:["session","week","month"],d:"week"}],lab:p=>"VWAP "+(p.anchor||"week")},
   vwapa:{n:"Anchored VWAP (pick a bar)",pane:"price",p:[],anchored:true,lab:()=>"aVWAP"},
@@ -436,7 +442,8 @@ const fp=p=>(+p).toLocaleString("en-US",{maximumFractionDigits:decs(p)});
 const pctS=v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(Math.abs(v)<10?2:1)+"%";
 const isPhone=()=>window.innerWidth<=720;
 const TFN={"1m":"1m","5m":"5m","1h":"1h","4h":"4h","1d":"D","1w":"W"},TFDAYS={"1m":2,"5m":7,"1h":45,"4h":120,"1d":200,"1w":1500};
-let coin=localStorage.hl_coin||"xyz:SP500",interval=TFN[localStorage.hl_tf]?localStorage.hl_tf:"4h",bars=[],ws=null,chartClean=false;
+const urlCoin=new URLSearchParams(location.search).get("coin");  // "Open chart" links in Telegram
+let coin=(/^\w+:\w+$/.test(urlCoin||"")?urlCoin:localStorage.hl_coin)||"xyz:SP500",interval=TFN[localStorage.hl_tf]?localStorage.hl_tf:"4h",bars=[],ws=null,chartClean=false;
 let chart,cs,vs;
 let inds=load(),sMap={},pLines={},levels=[],editId=null;
 let tool="cursor",pending=null,preview=null,overlay=null,octx=null,measureState=null,touchPt=null;const DPR=window.devicePixelRatio||1;
@@ -488,8 +495,14 @@ function sessionCompute(ind){const[s,e]=SESSIONS[ind.params.sess]||SESSIONS["New
   ind._session=boxes.slice(-Math.max(1,ind.params.days||5));}
 function applyMarkers(){if(chartClean){try{cs.setMarkers([]);}catch(e){}return;}const ms=[];inds.filter(i=>i.type==="trend50"&&shown(i)&&i._trend).forEach(i=>i._trend.markers.forEach(m=>ms.push(m)));
   if(whaleOn&&whaleFills.length){const sec={"1m":60,"5m":300,"1h":3600,"4h":14400,"1d":86400,"1w":604800}[interval]||14400;
-    const money=n=>n>=1e6?"$"+(n/1e6).toFixed(1)+"M":"$"+Math.round(n/1e3)+"k";
-    whaleFills.forEach(f=>ms.push({time:Math.floor(f.t/1000/sec)*sec,position:f.side==="B"?"belowBar":"aboveBar",color:f.side==="B"?"#26a69a":"#ef5350",shape:f.side==="B"?"arrowUp":"arrowDown",text:money(f.ntl)}));}
+    // one arrow per candle and side with the sum, so busy candles stay readable;
+    // entries older than the loaded candles would all pile up on the first one
+    const sum={},t0=bars.length?bars[0].time:0,t1=bars.length?bars.at(-1).time+sec:0;
+    whaleFills.forEach(f=>{const s=f.t/1000;if(s<t0||s>=t1)return;const k=Math.floor(s/sec)*sec+f.side;(sum[k]=sum[k]||{t:Math.floor(s/sec)*sec,side:f.side,v:0,n:0});sum[k].v+=f.ntl;sum[k].n++;});
+    // amounts only on the biggest candles that are far enough apart to be readable
+    const gap=(isPhone()?9:7)*sec,lab=[];
+    Object.values(sum).sort((a,b)=>b.v-a.v).forEach(f=>{if(lab.length<12&&!lab.some(o=>o.side===f.side&&Math.abs(o.t-f.t)<gap)){f.lab=true;lab.push(f);}});
+    Object.values(sum).forEach(f=>ms.push({time:f.t,position:f.side==="B"?"belowBar":"aboveBar",color:f.side==="B"?"#26a69a":"#ef5350",shape:f.side==="B"?"arrowUp":"arrowDown",size:f.lab?1.3:.7,text:f.lab?obMoney(f.v):""}));}
   ms.sort((x,y)=>x.time-y.time);try{cs.setMarkers(ms);}catch(e){}}
 /* ---- 👁 clean chart: hide/show everything except candles (+volume) ---- */
 function toggleCleanChart(){
@@ -500,45 +513,49 @@ function toggleCleanChart(){
   if(typeof ftLive!=="undefined"&&ftLive)pls.push(...ftLive.lines);
   if(typeof zoneState!=="undefined")Object.values(zoneState||{}).forEach(z=>pls.push(...(z.lines||[])));
   pls.forEach(pl=>{try{pl.applyOptions({lineVisible:v,axisLabelVisible:v});}catch(e){}});
+  histSeries.forEach(s=>s.applyOptions({visible:v}));
   drawOverlay();applyMarkers();
   document.getElementById("domMeter").classList.toggle("chidden",chartClean);
   document.getElementById("clnBtn").classList.toggle("on",chartClean);
-  document.getElementById("chips").classList.toggle("chidden",chartClean);
   toast(chartClean?"Candles only. Tap 👁 to bring everything back":"Everything is back");
 }
 /* ---- 🐋 whale entries: big recorded fills as points on the chart ---- */
 let whaleOn=false,whaleFills=[],whaleTimer=null,whaleMin=100000;
 async function whaleRefresh(){
+  const c=coin;
   try{
-    const d=await(await fetch(`/api/whales?coin=${encodeURIComponent(coin)}&min=${whaleMin}`)).json();
-    whaleFills=d.fills||[];applyMarkers();return d;
+    const d=await(await fetch(`/api/whales?coin=${encodeURIComponent(c)}&min=${whaleMin}`)).json();
+    if(c!==coin)return null;                          // switched charts meanwhile
+    whaleFills=d.fills||[];applyMarkers();whaleListDraw(d);return d;
   }catch(e){return null;}
 }
+const agoTxt=ms=>{const m=Math.max(0,(Date.now()-ms)/60000);return m<60?`${Math.round(m)} min ago`:m<2880?`${Math.round(m/60)}h ago`:`${Math.round(m/1440)}d ago`;};
+function whaleListDraw(d){
+  const el=document.getElementById("whList"),f=(d.fills||[]).slice(-6).reverse();
+  if(!f.length){el.innerHTML=`<div class="mut">${d.watched===false?`${escH(nameOf(coin))} isn't being recorded (WHALE_WATCH setting in Coolify).`:`No entries of ${obMoney(whaleMin)} or more on ${escH(nameOf(coin))} yet.`}</div>`;return;}
+  el.innerHTML=`<div class="lvh">Latest on ${escH(nameOf(coin))}</div>`+f.map(w=>`<div class="mut" style="padding:2px 0"><b style="color:${w.side==="B"?"#26a69a":"#ef5350"}">${w.side==="B"?"Buy":"Sell"} ${obMoney(w.ntl)}</b> @ ${fp(w.px)}${w.n>1?` · ${w.n} orders`:""} · ${agoTxt(w.t)}</div>`).join("");
+}
 function whaleStop(){whaleOn=false;whaleFills=[];clearInterval(whaleTimer);whaleTimer=null;document.getElementById("whBtn").classList.remove("on");applyMarkers();}
-function updWhAlertBtn(cfg){const b=document.getElementById("whAlertGo");b.dataset.on=cfg&&cfg.on?"1":"";b.textContent=cfg&&cfg.on?`🔕 Turn OFF alerts (on, ≥ ${obMoney(cfg.min)})`:"🔔 Turn ON whale alerts";if(cfg&&cfg.min)document.getElementById("whAMin").value=cfg.min;}
-function toggleWhales(){
-  if(whaleOn){whaleStop();toast("whale entries hidden");return;}
-  try{const s=parseFloat(localStorage.whMin);if(!isNaN(s))document.getElementById("whMin").value=s;}catch(e){}
-  openOnly("whPop");
+function updWhAlertBtn(cfg){const b=document.getElementById("whAlertGo");b.dataset.on=cfg&&cfg.on?"1":"";b.textContent=cfg&&cfg.on?`🔕 Turn OFF whale alerts (${obMoney(cfg.min)}+)`:"🔔 Turn ON whale alerts";if(cfg&&cfg.min)document.getElementById("whAMin").value=cfg.min;}
+function openWhales(){
+  if(!openOnly("whPop"))return;
+  if(!whaleOn){try{const v=parseFloat(localStorage.whMin);if(!isNaN(v))document.getElementById("whMin").value=v;}catch(e){}}
+  document.getElementById("whGo").textContent=whaleOn?"Hide from chart":"Show on chart";
+  document.getElementById("whList").innerHTML="";
+  if(!whaleOn)whaleMin=Math.max(0,parseFloat(document.getElementById("whMin").value)||100000);
+  const c=coin;fetch(`/api/whales?coin=${encodeURIComponent(c)}&min=${whaleMin}`).then(r=>r.json()).then(d=>{if(c===coin)whaleListDraw(d);}).catch(()=>{});
   fetch("/api/whalealert").then(r=>r.json()).then(cfg=>{updWhAlertBtn(cfg);
     document.getElementById("whFloor").textContent=obMoney(cfg.floor||25000).replace("$","");}).catch(()=>{});
 }
 async function whaleStart(min){
-  whaleMin=min;whaleOn=true;document.getElementById("whBtn").classList.add("on");
-  toast("loading whale entries…");
+  clearInterval(whaleTimer);whaleMin=min;whaleOn=true;document.getElementById("whBtn").classList.add("on");
   const d=await whaleRefresh();
-  if(!d){whaleStop();toast("couldn't load whale entries");return;}
-  if(!whaleFills.length){
-    let msg=d.watched?`no fills ≥ ${obMoney(whaleMin)} recorded yet on ${coin.split(":").pop()}`
-                     :`${coin.split(":").pop()} isn't being recorded — your WHALE_WATCH env var excludes it (remove the var to record ALL coins)`;
-    if(d.watched&&d.floor>whaleMin)msg+=` · recorder floor is ${obMoney(d.floor)} (WHALE_MIN_USD env)`;
-    if(d.watched)msg+=" — recording 24/7, history builds from deploy day";
-    toast(msg);
-  }else{
-    const since=new Date(whaleFills[0].t);
-    toast(`🐋 ${whaleFills.length} fills ≥ ${obMoney(whaleMin)} since ${since.toLocaleDateString()} · ▲ buys ▼ sells · updates live`);
-  }
-  whaleTimer=setInterval(whaleRefresh,60000);  // pick up new whales while on
+  if(!whaleOn)return;
+  if(!d){whaleStop();toast("Couldn't load whale entries. Try again.");return;}
+  whaleTimer=setInterval(whaleRefresh,30000);
+  const seen=bars.length?whaleFills.filter(f=>f.t/1000>=bars[0].time).length:0;
+  toast(!whaleFills.length?`No entries of ${obMoney(min)} or more on ${nameOf(coin)} yet. They'll appear by themselves.`
+    :`${seen} whale ${seen===1?"entry":"entries"} on this chart · ▲ buy ▼ sell`);
 }
 
 /* ── ICS Trend Channel (ST-EP06 core, reconstructed) ── */
@@ -630,14 +647,18 @@ async function createLine(type,p1,p2){const body={coin,kind:"line",type,p1:{t:Ma
 
 /* ---- data/live ---- */
 /* resolves false when a newer load replaced this one, or the data didn't arrive: callers then stop */
-let _loadN=0;
+let _loadN=0,_loadKey="";
+async function getCandles(c,tf){try{const d=await(await fetch(`/api/candles?coin=${encodeURIComponent(c)}&interval=${tf}&days=${TFDAYS[tf]}`)).json();return Array.isArray(d)&&d.length?d:null;}catch(e){return null;}}
 async function load_(){const my=++_loadN,el=document.getElementById("chart");let d=null;el.classList.add("loading");
-  try{const r=await fetch(`/api/candles?coin=${encodeURIComponent(coin)}&interval=${interval}&days=${TFDAYS[interval]}`);d=await r.json();}catch(e){}
-  if(my!==_loadN)return false;
+  for(const wait of [0,1200,3000]){  /* the exchange limits requests now and then: try again before giving up */
+    if(wait)await new Promise(r=>setTimeout(r,wait));if(my!==_loadN)return false;
+    d=await getCandles(coin,interval);if(my!==_loadN)return false;if(d)break;}
   el.classList.remove("loading");
-  const ok=Array.isArray(d)&&d.length>0;bars=ok?d:[];
+  const ok=!!d,key=coin+interval;
+  if(!ok&&key===_loadKey&&bars.length)return true;  /* a background refresh failed: keep the chart that is already there */
+  _loadKey=ok?key:"";bars=ok?d:[];if(ok&&AUXTF.includes(interval))(aux[coin]||(aux[coin]={}))[interval]={at:Date.now(),b:bars};
   if(ok){const p=decs(bars.at(-1).close);cs.applyOptions({priceFormat:{type:"price",precision:Math.max(p,2),minMove:p===4?0.0001:0.01}});}
-  cs.setData(bars.map(b=>({time:b.time,open:b.open,high:b.high,low:b.low,close:b.close})));vs.setData(bars.map(b=>({time:b.time,value:b.volume,color:b.close>=b.open?"#26a69a33":"#ef535033"})));buildAll();
+  cs.setData(bars.map(b=>({time:b.time,open:b.open,high:b.high,low:b.low,close:b.close})));vs.setData(bars.map(b=>({time:b.time,value:b.volume,color:b.close>=b.open?"#26a69a33":"#ef535033"})));buildAll();drawHist();
   if(ok)leg(bars.at(-1));else{document.getElementById("ohlc").innerHTML="";toast(`Couldn't load ${nameOf(coin)}`,"Retry",()=>load_().then(k=>{if(k!==false){redraw();connect();updStrip();}}));}
   updStrip();return ok;}
 function setLiveBadge(state){const b=document.getElementById("liveBadge");if(!b)return;
@@ -666,12 +687,13 @@ function id(){return "i"+Math.random().toString(36).slice(2,8);}
 /* your preferred default line color per indicator type (remembered per device) */
 let defColors=(()=>{try{return JSON.parse(localStorage.getItem("hl_defcolors"))||{};}catch(e){return {};}})();
 function saveDefColors(){localStorage.setItem("hl_defcolors",JSON.stringify(defColors));}
-function chips(){const c=document.getElementById("chips");c.innerHTML="";inds.filter(ind=>!ind.coin||ind.coin===coin).forEach(ind=>{const t=ITYPES[ind.type],e=document.createElement("span");e.className="chip"+(ind.visible?"":" off");e.innerHTML=`<span class="sw" style="background:${ind.color}"></span>${t.lab(ind.params)}<span class="x">✕</span>`;e.querySelector(".x").onclick=ev=>{ev.stopPropagation();const at=inds.indexOf(ind);inds=inds.filter(x=>x.id!==ind.id);(sMap[ind.id]||[]).forEach(s=>{try{chart.removeSeries(s);}catch(e){}});save();chips();applyMarkers();scheduleDraw();updStrip();toast(`${t.lab(ind.params)} removed`,"Undo",()=>{inds.splice(at,0,ind);build(ind);save();chips();scheduleDraw();updStrip();});};e.onclick=()=>openPop(ind.id,e);c.appendChild(e);});}
+function chips(){const c=document.getElementById("chips");c.innerHTML="";inds.filter(ind=>!ind.coin||ind.coin===coin).forEach(ind=>{const t=ITYPES[ind.type],e=document.createElement("span");e.className="chip"+(ind.visible?"":" off");e.innerHTML=`<span class="sw" style="background:${ind.color}"></span>${t.lab(ind.params)}<span class="x">✕</span>`;e.querySelector(".x").onclick=ev=>{ev.stopPropagation();const at=inds.indexOf(ind);inds=inds.filter(x=>x.id!==ind.id);if(editId===ind.id)openPop(null);(sMap[ind.id]||[]).forEach(s=>{try{chart.removeSeries(s);}catch(e){}});save();chips();applyMarkers();scheduleDraw();updStrip();toast(`${t.lab(ind.params)} removed`,"Undo",()=>{inds.splice(at,0,ind);build(ind);save();chips();scheduleDraw();updStrip();});};e.classList.toggle("sel",ind.id===editId);e.title="tap to edit";e.onclick=()=>openPop(ind.id);c.appendChild(e);});
+  if(editId){const n=document.createElement("span");n.className="chip";n.style.paddingRight="11px";n.textContent="＋ New";n.onclick=()=>openPop(null);c.appendChild(n);}}
 
 /* ---- indicator popover ---- */
 function fillTypes(){const s=document.getElementById("pType");s.innerHTML="";for(const k in ITYPES){const o=document.createElement("option");o.value=k;o.textContent=ITYPES[k].n;s.appendChild(o);}}
 function params(type,vals){const b=document.getElementById("pParams");b.innerHTML="";const ps=ITYPES[type].p;if(!ps.length){b.innerHTML='<div class="mut" style="margin-top:6px">no params</div>';return;}const row=document.createElement("div");row.className="pp";ps.forEach(p=>{const d=document.createElement("div");const cur=vals&&vals[p.k]!=null?vals[p.k]:p.d;if(p.sel){d.innerHTML=`<label>${p.l}</label><select data-p="${p.k}" data-str="1">${p.sel.map(o=>`<option ${o===cur?"selected":""}>${o}</option>`).join("")}</select>`;}else{d.innerHTML=`<label>${p.l}</label><input type="number" data-p="${p.k}" value="${cur}" step="${p.step||1}" min="1">`;}row.appendChild(d);});b.appendChild(row);}
-function openPop(eid,anchor){editId=eid;const ind=eid?inds.find(x=>x.id===eid):null;const pop=document.getElementById("indPop");document.getElementById("pType").value=ind?ind.type:"ema";params(ind?ind.type:"ema",ind?ind.params:null);document.getElementById("pColor").value=ind?ind.color:(defColors[ind?ind.type:"ema"]||PAL[inds.length%PAL.length]);document.getElementById("pGo").textContent=eid?"Update":"Add";const r=(anchor||document.getElementById("addBtn")).getBoundingClientRect();pop.style.left=Math.min(r.left,window.innerWidth-270)+"px";pop.style.top=(r.bottom+5)+"px";pop.classList.add("on");}
+function openPop(eid,anchor){editId=eid;chips();document.getElementById("pTypeL").textContent=eid?"Edit indicator":"Add indicator";const ind=eid?inds.find(x=>x.id===eid):null;const pop=document.getElementById("indPop");document.getElementById("pType").value=ind?ind.type:"ema";params(ind?ind.type:"ema",ind?ind.params:null);document.getElementById("pColor").value=ind?ind.color:(defColors[ind?ind.type:"ema"]||PAL[inds.length%PAL.length]);document.getElementById("pGo").textContent=eid?"Update":"Add";const r=(anchor||document.getElementById("addBtn")).getBoundingClientRect();pop.style.left=Math.min(r.left,window.innerWidth-270)+"px";pop.style.top=(r.bottom+5)+"px";pop.classList.add("on");}
 function closePop(){document.getElementById("indPop").classList.remove("on");editId=null;}
 function goPop(){const type=document.getElementById("pType").value,params={};document.querySelectorAll("#pParams [data-p]").forEach(i=>params[i.dataset.p]=i.dataset.str?i.value:parseFloat(i.value));const color=document.getElementById("pColor").value;if(editId){const ind=inds.find(x=>x.id===editId);Object.assign(ind,{type,params:Object.assign({},ind.params,params),color});build(ind);}else{const ind={id:id(),type,params,color,visible:true};inds.push(ind);build(ind);}defColors[type]=color;saveDefColors();save();chips();closePop();updStrip();}
 
@@ -692,7 +714,31 @@ async function del(i){await fetch(`/api/levels/${i}`,{method:"DELETE"});try{cs.r
 const openRows=new Set();  // alert rows whose settings are expanded
 const distTxt=p=>{const c=bars.length?bars.at(-1).close:0;if(!c||!p)return"";const v=(p-c)/c*100;return` · ${Math.abs(v).toFixed(Math.abs(v)<10?2:1)}% ${v>=0?"above":"below"}`;};
 function updDist(){document.querySelectorAll("#alList [data-dist]").forEach(e=>e.textContent=distTxt(+e.dataset.dist));}
+const isSetup=l=>l.kind==="confluence"||l.kind==="score";
+/* alerts on other charts: name, on/off, tap to open that chart */
+function renderOther(){
+  const el=document.getElementById("alOther"),by={};
+  levels.filter(l=>l.coin!==coin&&l.alert_enabled).forEach(l=>(by[l.coin]=by[l.coin]||[]).push(l));
+  const cs_=Object.keys(by).sort();
+  el.innerHTML=cs_.length?`<div class="lvh">On other charts</div>`+cs_.map(c=>`<div class="lv"><div class="t"><div class="ti" data-go="${escH(c)}" title="open this chart"><div class="n">${escH(nameOf(c))}</div><div class="d">${escH(by[c].map(l=>isSetup(l)?(l.note||(l.kind==="score"?"Score alert":"Combined alert")):`${shortNote(l.note)||{line:"Line",fib:"Fib"}[l.kind]||"Level"}${l.kind==="level"?" "+(+l.price):""}`).slice(0,4).join(" · "))}${by[c].length>4?` · +${by[c].length-4} more`:""}</div></div><span class="mut">${by[c].length} on ›</span></div></div>`).join(""):"";
+  el.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>setCoin(x.dataset.go));
+}
+/* is the alert engine alive? */
+async function renderHealth(){
+  const el=document.getElementById("health");let h;
+  try{h=await(await fetch("/api/health")).json();}catch(e){el.textContent="⚠️ The server isn't answering.";return;}
+  const bad=[];
+  if(h.checked_s==null||h.checked_s>60)bad.push("alerts haven't been checked for "+(h.checked_s==null?"a while":Math.round(h.checked_s/60)+" min"));
+  if(!h.telegram)bad.push("Telegram isn't set up");else if(h.telegram_error)bad.push("Telegram: "+h.telegram_error);
+  if(h.queued)bad.push(`${h.queued} message${h.queued>1?"s":""} waiting to be sent`);
+  if(h.stream_s==null||h.stream_s>120)bad.push("trade recording is reconnecting");
+  const w=Object.values(h.waiting||{});if(w.length)bad.push(`${w.length} alert${w.length>1?"s":""} waiting for ${[...new Set(w)].join(", ")}`);
+  el.innerHTML=(bad.length?`<span class="wn">⚠️ ${escH(bad.join(" · "))}</span>`:"✓ Alerts are being checked right now")
+    +(h.old_unsent?`<div style="margin-top:6px">${h.old_unsent} older alert${h.old_unsent>1?"s were":" was"} never delivered.</div><div class="btnrow" style="margin-top:4px"><button class="add" data-om="send">Send them</button><button class="add" data-om="delete">Delete them</button></div>`:"");
+  el.querySelectorAll("[data-om]").forEach(b=>b.onclick=async()=>{try{const r=await(await fetch("/api/oldmessages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:b.dataset.om})})).json();toast(b.dataset.om==="send"?`Sending ${r.done} old alerts`:`Deleted ${r.done} old alerts`);}catch(e){toast("That didn't work. Try again.");}renderHealth();});
+}
 function renderAlerts(){
+  renderOther();
   const mine=levels.filter(l=>l.coin===coin),on=mine.filter(l=>l.alert_enabled).length;
   document.getElementById("alN").textContent=on||"";
   document.getElementById("opBtn").classList.toggle("on",mine.some(l=>(l.note||"").startsWith("📌")));
@@ -700,7 +746,7 @@ function renderAlerts(){
   if(!mine.length)box.innerHTML=`<div class="lvh">${escH(nameOf(coin))}: nothing saved yet</div><div class="mut">Draw a level with ─, load 📌 Options, or tap New alert.</div>`;
   const repopts=rv=>`<option value="always"${(rv||'always')==='always'?' selected':''}>every time</option><option value="once"${rv==='once'?' selected':''}>only once</option>`;
   const tfopts=tv=>Object.keys(TFN).map(k=>`<option value="${k}"${(tv||'4h')===k?' selected':''}>${TFN[k]}</option>`).join("");
-  const setup=l=>l.kind==="confluence"||l.kind==="score";
+  const setup=isSetup;
   const grp=l=>setup(l)?0:(l.note||"").startsWith("📌")?2:(l.note||"").startsWith("📊")?3:1;
   const GN=["Setups","My levels and lines","Option levels","Order-book walls"];
   let last=-1;
@@ -736,9 +782,9 @@ function renderAlerts(){
 let aux={},_stT=null;
 const AUXTF=["1h","4h","1d"];
 async function loadAux(){const c=coin,o=aux[c]||(aux[c]={});
-  await Promise.all(AUXTF.map(async tf=>{if(o[tf]&&Date.now()-o[tf].at<290000)return;
-    try{const d=await(await fetch(`/api/candles?coin=${encodeURIComponent(c)}&interval=${tf}&days=${TFDAYS[tf]}`)).json();if(Array.isArray(d)&&d.length)o[tf]={at:Date.now(),b:d};}catch(e){}}));
-  if(c===coin)updStrip();}
+  for(const tf of AUXTF){if(c!==coin)return;if(tf===interval||(o[tf]&&Date.now()-o[tf].at<290000))continue;  // the open chart already has its own candles
+    const d=await getCandles(c,tf);if(d)o[tf]={at:Date.now(),b:d};else setTimeout(()=>{if(c===coin)loadAux();},15000);
+    if(c===coin)updStrip();}}
 function tfBars(tf){if(tf===interval)return bars;const e=(aux[coin]||{})[tf];if(!e||Date.now()-e.at>900000)return[];return e.b;}
 const trendP=()=>(inds.find(i=>i.type==="trend50"&&(!i.coin||i.coin===coin))||{}).params||{};
 /* same rule as the Trend Time vs EMA indicator, for the newest candle, plus when the state began */
@@ -833,152 +879,153 @@ async function drawOptionLevels(){
 }
 
 /* daily history trend lines (max pain / walls / gamma flip over time) */
-let histSeries=[];
-function clearHist(){histSeries.forEach(s=>{try{chart.removeSeries(s);}catch(e){}});histSeries=[];document.getElementById("opHistBtn").classList.remove("on");}
+let histSeries=[],histRows=null;
+/* Each saved day is painted onto the candles already on the chart. The series must never bring its own
+   times: extra points would shift every candle away from the shading, sessions and drawings. */
+const HIST=[["put_wall","#26a69a"],["gamma_flip","#3b82f6"],["max_pain","#f5a623"],["call_wall","#ef5350"]];
+function drawHist(){histSeries.forEach(s=>{try{chart.removeSeries(s);}catch(e){}});histSeries=[];if(!histRows||!bars.length)return 0;
+  const days=histRows.map(x=>({t:Date.parse(x.date+"T00:00:00Z")/1000,x})).sort((a,b)=>a.t-b.t),HOLD=4*86400;let j=-1,n=0;  // HOLD: carry a level over weekends and holidays only
+  const at=bars.map((b,i)=>{const end=i<bars.length-1?bars[i+1].time:b.time+barStep();while(j<days.length-1&&days[j+1].t<end)j++;const d=j>=0&&b.time-days[j].t<=HOLD?days[j].x:null;if(d)n++;return d;});
+  if(n)for(const[k,c]of HIST){const s=chart.addLineSeries({color:c+"99",lineWidth:1,priceScaleId:"right",lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false,visible:!chartClean,lineType:LC.LineType.WithSteps,autoscaleInfoProvider:()=>null});
+    s.setData(bars.map((b,i)=>at[i]&&at[i][k]!=null?{time:b.time,value:at[i][k]}:{time:b.time}));histSeries.push(s);}
+  return n;}
+function clearHist(){histRows=null;drawHist();document.getElementById("opHistBtn").classList.remove("on");}
 async function toggleHistory(){
-  if(histSeries.length){clearHist();toast("history hidden");return;}
-  toast("loading option history…");
+  if(histRows){clearHist();toast("Option history hidden");return;}
+  const c0=coin;toast("Loading option history…");
   try{
-    const h=await(await fetch(`/api/optionhistory?coin=${encodeURIComponent(coin)}`)).json();
-    if(!h.length){toast("no history yet — press 📌 to save a day (SPX/NDX save daily by themselves)");return;}
-    const tm=d=>{const[y,m,dd]=d.split("-").map(Number);return Date.UTC(y,m-1,dd)/1000;};
-    const mk=(key,color)=>{const data=h.filter(x=>x[key]!=null).map(x=>({time:tm(x.date),value:x[key]}));if(data.length){const s=chart.addLineSeries({color,lineWidth:2,priceScaleId:"right",lastValueVisible:false,priceLineVisible:false,lineType:LC.LineType.WithSteps,autoscaleInfoProvider:()=>null});s.setData(data);histSeries.push(s);}};
-    mk("put_wall","#26a69a");mk("gamma_flip","#3b82f6");mk("max_pain","#f5a623");mk("call_wall","#ef5350");
-    document.getElementById("opHistBtn").classList.add("on");
-    toast(`${h.length} day(s) of history · 🟢put 🔵flip 🟡maxpain 🔴call`);
-  }catch(e){toast("couldn't load history");}
+    const h=await(await fetch(`/api/optionhistory?coin=${encodeURIComponent(c0)}`)).json();
+    if(c0!==coin)return;
+    if(!h.length){toast("No history yet. Load 📌 Options to save a day (SPX and NDX save daily by themselves)");return;}
+    histRows=h;const n=drawHist();document.getElementById("opHistBtn").classList.add("on");
+    toast(n?`${h.length} day${h.length>1?"s":""} of option history · 🟢 put 🔵 flip 🟡 max pain 🔴 call`:`The ${h.length} saved day${h.length>1?"s are":" is"} outside this timeframe`);
+  }catch(e){toast("Couldn't load option history");}
 }
 
-/* ---- order-book walls (heaviest combined resting-order zones) ---- */
-/* "Show walls" = a LIVE view: client-side price lines that re-fetch the book
-   every few seconds and stay on until you tap 📊 again. They aren't saved as
-   levels (no disk churn, nothing to clean up). The 🔔 preset instead saves a
-   snapshot as real armed levels so Telegram can alert on the biggest walls. */
+/* ---- order-book walls: resting orders that price would run into ---- */
+/* "Show walls" is a live view: lines that refresh every few seconds and are not
+   saved. "Alert me" saves the biggest wall on each side as a real alert. */
 const OB_REFRESH_MS=5000;
 const obMoney=n=>n>=1e6?"$"+(n/1e6).toFixed(1)+"M":"$"+(n/1e3).toFixed(0)+"k";
-let obLive=null;  // active live session: {lines:[], timer, min, agg}
-function obStop(){if(obLive){clearInterval(obLive.timer);obLive.lines.forEach(pl=>{try{cs.removePriceLine(pl);}catch(e){}});obLive=null;}document.getElementById("obBtn").classList.remove("on");}
-function obActive(){return !!obLive||levels.some(l=>l.coin===coin&&(l.note||"").startsWith("📊"));}
+/* swap a live view's lines without flicker: add the new ones, then drop the old */
+function swapLines(s,rows){
+  const fresh=rows.map(r=>cs.createPriceLine({price:r.px,color:r.color,lineWidth:1,lineStyle:r.style,lineVisible:!chartClean,axisLabelVisible:!chartClean,title:r.t}));
+  s.lines.forEach(pl=>{try{cs.removePriceLine(pl);}catch(e){}});s.lines=fresh;
+}
+const minQ=v=>v==null?"":`&min=${v}`;
+let obLive=null;  // {lines, timer, min, agg}
+const wallLevels=()=>levels.filter(l=>l.coin===coin&&(l.note||"").startsWith("📊"));
+function obStop(){if(obLive){clearInterval(obLive.timer);swapLines(obLive,[]);obLive=null;}document.getElementById("obBtn").classList.remove("on");}
+function obActive(){return !!obLive;}
 async function obRefresh(){
-  if(!obLive)return;const s=obLive;
+  if(!obLive)return;const s=obLive,c=coin;
+  if(s.coin!==c){swapLines(s,[]);s.coin=c;}          // never leave another market's walls up
   try{
-    const d=await(await fetch(`/api/orderbookwalls?coin=${encodeURIComponent(coin)}&min=${s.min}&agg=${s.agg}`)).json();
-    if(!obLive||obLive!==s)return;                 // toggled off / restarted during the fetch
-    if(d.error)return;
-    const fresh=[];
-    const add=(px,title,color)=>fresh.push(cs.createPriceLine({price:px,color,lineWidth:1,lineStyle:LC.LineStyle.Dashed,lineVisible:!chartClean,axisLabelVisible:!chartClean,title}));
-    for(const b of (d.bids||[]))add(b.px,`📊 Buy ${obMoney(b.notional)} · ${b.orders} ord`,"#26a69a");
-    for(const a of (d.asks||[]))add(a.px,`📊 Sell ${obMoney(a.notional)} · ${a.orders} ord`,"#ef5350");
-    s.lines.forEach(pl=>{try{cs.removePriceLine(pl);}catch(e){}});  // swap: add new, then drop old = no flicker
-    s.lines=fresh;
+    const d=await(await fetch(`/api/orderbookwalls?coin=${encodeURIComponent(c)}&agg=${s.agg}${minQ(s.min)}`)).json();
+    if(obLive!==s||c!==coin||d.error)return;
+    const row=(w,color)=>({px:w.px,color,style:LC.LineStyle.Dashed,t:`${obMoney(w.notional)}${w.times>=2?` ${w.times>=10?Math.round(w.times):w.times}×`:""}`});
+    swapLines(s,[...(d.bids||[]).map(w=>row(w,"#26a69a")),...(d.asks||[]).map(w=>row(w,"#ef5350"))]);
+    s.ok=true;
   }catch(e){}
 }
 async function obStartLive(min,agg){
   obStop();
-  obLive={lines:[],timer:null,min,agg};
+  const s=obLive={lines:[],timer:null,min,agg,coin};
   document.getElementById("obBtn").classList.add("on");
+  s.timer=setInterval(obRefresh,OB_REFRESH_MS);
   await obRefresh();
-  if(!obLive)return;                                // toggled off during first fetch
-  obLive.timer=setInterval(obRefresh,OB_REFRESH_MS);
-  toast(obLive.lines.length?`📊 live walls ON — updating every ${OB_REFRESH_MS/1000}s · tap 📊 to turn off`
-                           :"📊 live ON but no walls that big yet — lower Min wall $ or widen the zone");
+  if(obLive!==s)return;
+  toast(!s.ok?"Order book isn't answering, still trying…":s.lines.length?"Walls are on · green = buy orders, red = sell orders":"No walls that big right now. Lower Min wall $, or leave it empty.");
 }
-/* ---- ⚖️ order-book $ dominance meter ---- */
-/* Total resting $ per side (whole book + near ±2%), as a live pill on the
-   chart. Green share of the bar = bid (long) dominance. */
+function openWalls(){
+  if(!openOnly("obPop"))return;
+  document.getElementById("obGo").textContent=obLive?"Hide walls":"Show walls";
+  document.getElementById("domBtn").textContent=domTimer?"⚖️ Hide buyers vs sellers meter":"⚖️ Buyers vs sellers meter";
+  document.getElementById("obDel").style.display=wallLevels().length?"":"none";
+}
+async function deleteWallAlerts(){const ls=wallLevels();for(const l of ls)await del(l.id);closePops();toast("Wall alerts deleted","Undo",()=>restoreLevels(ls));}
+async function armWalls(min,agg){
+  const c=coin;
+  try{
+    const d=await(await fetch(`/api/orderbookwalls?coin=${encodeURIComponent(c)}&agg=${agg}${minQ(min)}`)).json();
+    if(d.error){toast(d.error);return;}
+    if(c!==coin)return;
+    const far=ws=>(ws||[]).find(w=>Math.abs(w.dist)>=0.05);  // biggest first; skip one price is already touching
+    const top=[["bid",far(d.bids)],["ask",far(d.asks)]].filter(x=>x[1]);
+    if(!top.length){toast("No walls that big right now. Lower Min wall $, or leave it empty.");return;}
+    for(const l of wallLevels())await del(l.id);      // replace the previous pair
+    for(const [side,w] of top){
+      const buy=side==="bid";
+      const l=await(await fetch("/api/levels",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({coin:c,price:w.px,direction:buy?"down":"up",repeat:"once",alert_enabled:true,
+        note:`📊 ${buy?"Buy":"Sell"} wall ${obMoney(w.notional)}`,color:buy?"#26a69a":"#ef5350",wall:{side,lo:w.lo,hi:w.hi,ntl:w.notional}})})).json();
+      levels.push(l);if(c===coin)draw(l);
+    }
+    renderAlerts();
+    toast(`Telegram will tell you when price reaches ${top.map(([s,w])=>`${fp(w.px)} (${obMoney(w.notional)} ${s==="bid"?"buy":"sell"})`).join(" or ")}, and how much is still there`);
+  }catch(e){toast("Couldn't load the order book. Try again.");}
+}
+
+/* ---- ⚖️ buyers vs sellers: resting $ within ±x% of price ---- */
 let domTimer=null;
 function domNearPct(){const v=parseFloat(document.getElementById("dmNear").value);return isNaN(v)?2:Math.max(0.2,Math.min(25,v));}
 async function domTick(){
+  const c=coin,top=document.getElementById("dmTop"),sub=document.getElementById("dmSubTxt");
   try{
-    const np=domNearPct();
-    const d=await(await fetch(`/api/bookdominance?coin=${encodeURIComponent(coin)}&near=${np}`)).json();
-    if(d.error||d.bid_total==null)return;
-    const bt=d.bid_total,at=d.ask_total,pct=Math.round(100*bt/(bt+at||1));
-    document.getElementById("dmTop").innerHTML=`⚖️ <span style="color:#26a69a">$${(bt/1e6).toFixed(1)}M bids</span> · <b style="color:${pct>=55?"#26a69a":pct<=45?"#ef5350":"#e8edf7"}">${pct}% long</b> · <span style="color:#ef5350">$${(at/1e6).toFixed(1)}M asks</span>`;
+    const d=await(await fetch(`/api/bookdominance?coin=${encodeURIComponent(c)}&near=${domNearPct()}`)).json();
+    if(!domTimer||c!==coin)return;
+    if(d.error||d.bid_near==null){sub.textContent="of price · order book isn't answering";return;}
+    const b=d.bid_near,a=d.ask_near,pct=Math.round(100*b/(b+a||1));
+    top.innerHTML=`⚖️ <span style="color:#26a69a">${obMoney(b)} buy</span> · <b style="color:${pct>=55?"#26a69a":pct<=45?"#ef5350":"#e8edf7"}">${pct}% buyers</b> · <span style="color:#ef5350">${obMoney(a)} sell</span>`;
     document.getElementById("dmFill").style.width=pct+"%";
-    let sub=`— · ${coin.split(":").pop()} whole book above · updates 5s`;
-    if(d.bid_near!=null&&d.ask_near!=null){const nb=d.bid_near,na=d.ask_near,npc=Math.round(100*nb/(nb+na||1));
-      const m=v=>v>=1e6?"$"+(v/1e6).toFixed(1)+"M":"$"+Math.round(v/1e3)+"k";
-      sub=`→ ${npc}% long (${m(nb)} vs ${m(na)}) · ${coin.split(":").pop()} · updates 5s`;}
-    document.getElementById("dmSubTxt").textContent=sub;
+    sub.textContent=`of price · ${nameOf(c)} · waiting orders`;
   }catch(e){}
 }
 function domStop(){clearInterval(domTimer);domTimer=null;document.getElementById("domMeter").classList.remove("on");}
 function toggleDom(){
-  if(domTimer){domStop();toast("dominance meter off");return;}
   closePops();
+  if(domTimer){domStop();return;}
   try{const s=parseFloat(localStorage.domNear);if(!isNaN(s))document.getElementById("dmNear").value=s;}catch(e){}
   document.getElementById("domMeter").classList.add("on");
   document.getElementById("dmTop").textContent="⚖️ loading…";document.getElementById("dmSubTxt").textContent="";
-  domTick();domTimer=setInterval(domTick,5000);
+  domTimer=setInterval(domTick,5000);domTick();
 }
 
-/* ---- ⚡ filled orders (where trades actually executed) ---- */
-/* Twin of the 📊 walls live view, but for EXECUTED trades: recentTrades
-   aggregated into price zones. Client-side lines only, refreshed until the
-   ⚡ button is toggled off. */
+/* ---- ⚡ filled orders: prices where the most money changed hands ---- */
 let ftLive=null;
-function ftStop(){if(ftLive){clearInterval(ftLive.timer);ftLive.lines.forEach(pl=>{try{cs.removePriceLine(pl);}catch(e){}});ftLive=null;}document.getElementById("ftBtn").classList.remove("on");}
+function ftStop(){if(ftLive){clearInterval(ftLive.timer);swapLines(ftLive,[]);ftLive=null;}document.getElementById("ftBtn").classList.remove("on");}
+const buyShare=(b,s)=>Math.round(100*b/((b+s)||1));
 async function ftRefresh(){
-  if(!ftLive)return;const s=ftLive;
+  if(!ftLive)return;const s=ftLive,c=coin;
+  if(s.coin!==c){swapLines(s,[]);s.coin=c;s.meta=null;}
   try{
-    const d=await(await fetch(`/api/filledorders?coin=${encodeURIComponent(coin)}&min=${s.min}&agg=${s.agg}`)).json();
-    if(!ftLive||ftLive!==s||d.error)return;
-    s.meta=d;
-    const fresh=[];
-    const add=(z,t,c)=>fresh.push(cs.createPriceLine({price:z.px,color:c,lineWidth:1,lineStyle:LC.LineStyle.Dotted,lineVisible:!chartClean,axisLabelVisible:!chartClean,title:t}));
-    for(const b of (d.buys||[]))add(b,`⚡ Buys ${obMoney(b.notional)} · ${b.n} fills`,"#26a69a");
-    for(const a of (d.sells||[]))add(a,`⚡ Sells ${obMoney(a.notional)} · ${a.n} fills`,"#ef5350");
-    s.lines.forEach(pl=>{try{cs.removePriceLine(pl);}catch(e){}});  // swap = no flicker
-    s.lines=fresh;
+    const d=await(await fetch(`/api/filledorders?coin=${encodeURIComponent(c)}&agg=${s.agg}&hours=${s.hours}${minQ(s.min)}`)).json();
+    if(ftLive!==s||c!==coin)return;
+    s.meta=d;if(d.error){swapLines(s,[]);return;}
+    swapLines(s,(d.zones||[]).map(z=>{const p=buyShare(z.buy,z.sell);return{px:z.px,color:p>=60?"#26a69a":p<=40?"#ef5350":"#8b95a7",style:LC.LineStyle.Dotted,t:`⚡ ${obMoney(z.total)} ${p>=50?p+"% buy":(100-p)+"% sell"}`};}));
+    ftSumDraw();
   }catch(e){}
 }
-async function ftStart(min,agg){
+const spanTxt=m=>m<90?`${m} min`:`${Math.round(m/60)}h`;
+function ftSumDraw(){
+  const m=ftLive&&ftLive.meta,el=document.getElementById("ftSum");
+  if(!m){el.textContent="";return;}
+  if(m.error){el.innerHTML=`<div class="mut">${escH(m.error)}</div>`;return;}
+  const p=buyShare(m.buy_total,m.sell_total);
+  el.innerHTML=`<b>${obMoney(m.buy_total+m.sell_total)} traded</b> <span class="mut">in the last ${spanTxt(m.covered_min)} · ${p}% by aggressive buyers${m.covered_min<m.hours*60-10?" · still recording the full period":""}</span>`;
+}
+async function ftStart(min,agg,hours){
   ftStop();
-  ftLive={lines:[],timer:null,min,agg,meta:null};
+  const s=ftLive={lines:[],timer:null,min,agg,hours,meta:null,coin};
   document.getElementById("ftBtn").classList.add("on");
+  s.timer=setInterval(ftRefresh,10000);
   await ftRefresh();
-  if(!ftLive)return;
-  ftLive.timer=setInterval(ftRefresh,5000);
-  const m=ftLive.meta;
-  if(m&&(ftLive.lines.length||m.trades)){
-    toast(`⚡ live fills ON — last ${m.span_min}min: buys ${obMoney(m.buy_total)} vs sells ${obMoney(m.sell_total)}${ftLive.lines.length?"":" · no zone ≥ your min $ — lower it"} · tap ⚡ to turn off`);
-  }else toast("no recent trades data — try again");
+  if(ftLive!==s)return;
+  const m=s.meta;
+  toast(!m?"Couldn't load fills, still trying…":m.error?m.error:`${obMoney(m.buy_total+m.sell_total)} traded in ${spanTxt(m.covered_min)}, ${buyShare(m.buy_total,m.sell_total)}% by aggressive buyers${s.lines.length?"":" · no zone that big, lower Min zone $"}`);
 }
-function toggleFills(){
-  if(ftLive){ftStop();toast("filled-orders view off");return;}
-  openOnly("ftPop");
-}
-function toggleOrderbookWalls(){
-  if(obActive()){                                   // anything up (live view or armed snapshot) -> turn all off
-    obStop();
-    (async()=>{for(const l of levels.filter(l=>l.coin===coin&&(l.note||"").startsWith("📊")))await del(l.id);})();
-    toast("order-book walls off");
-    return;
-  }
-  openOnly("obPop");
-}
-// 🔔 preset: save a snapshot as real levels, arming the single biggest wall each side.
-async function drawOrderbookWalls(minN,agg,arm){
-  for(const l of levels.filter(l=>l.coin===coin&&(l.note||"").startsWith("📊")))await del(l.id);  // fresh snapshot
-  toast("arming biggest walls…");
-  try{
-    const d=await(await fetch(`/api/orderbookwalls?coin=${encodeURIComponent(coin)}&min=${minN}&agg=${agg}`)).json();
-    if(d.error){toast(d.error);return;}
-    const mid=d.mid||0;
-    // armIt -> create the level pre-armed; direction points the way price must
-    // travel to reach the wall (up into a sell wall above, down into a buy wall below).
-    const mk=async(price,note,color,armIt)=>{if(price==null)return;const dir=armIt?(price>=mid?"up":"down"):"cross";const l=await(await fetch("/api/levels",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({coin,price,direction:dir,alert_enabled:!!armIt,note,color})})).json();levels.push(l);draw(l);};
-    const bigBid=(d.bids||[])[0],bigAsk=(d.asks||[])[0];  // API returns each side sorted biggest-first
-    for(const b of (d.bids||[]))await mk(b.px,`📊 Buy wall ${obMoney(b.notional)} · ${b.orders} ord`,"#26a69a",arm&&b===bigBid);
-    for(const a of (d.asks||[]))await mk(a.px,`📊 Sell wall ${obMoney(a.notional)} · ${a.orders} ord`,"#ef5350",arm&&a===bigAsk);
-    document.getElementById("obBtn").classList.add("on");
-    renderAlerts();
-    const nb=(d.bids||[]).length,na=(d.asks||[]).length;
-    if(!nb&&!na){toast("no walls that big — lower Min wall $ or widen the zone");return;}
-    const p=[];if(bigBid)p.push(`buy ${obMoney(bigBid.notional)} @ ${bigBid.px}`);if(bigAsk)p.push(`sell ${obMoney(bigAsk.notional)} @ ${bigAsk.px}`);
-    toast(`🔔 armed biggest ${p.join(" · ")} — Telegram fires when price reaches it`);
-  }catch(e){toast("couldn't load order-book walls");}
+function openFills(){
+  if(!openOnly("ftPop"))return;
+  document.getElementById("ftGo").textContent=ftLive?"Hide fills":"Show fills";ftSumDraw();
 }
 
 /* ---- wiring ---- */
@@ -1015,7 +1062,7 @@ async function renderWatch(){
     b.querySelectorAll("[data-rm]").forEach(x=>x.onclick=e=>{e.stopPropagation();toggleWatch(x.dataset.rm);});
   }catch(e){b.textContent="couldn't load watchlist";}
 }
-function setCoin(c){if(!c)return;clearHist();clearAllZones();coin=c;try{localStorage.hl_coin=c;}catch(e){}updateWlBtn();markSym();chart.priceScale("right").applyOptions({autoScale:true});updStrip();loadAux();chips();redraw();load_().then(ok=>{if(ok===false)return;redraw();connect();if(obLive)obRefresh();if(ftLive)ftRefresh();if(whaleOn)whaleRefresh();else applyMarkers();document.getElementById("obBtn").classList.toggle("on",obActive());});}
+function setCoin(c){if(!c)return;clearHist();clearAllZones();coin=c;whaleFills=[];if(obLive)obRefresh();if(ftLive)ftRefresh();if(domTimer)domTick();try{localStorage.hl_coin=c;}catch(e){}updateWlBtn();markSym();chart.priceScale("right").applyOptions({autoScale:true});updStrip();chips();redraw();load_().then(ok=>{if(ok===false)return;loadAux();redraw();connect();if(whaleOn)whaleRefresh();else applyMarkers();document.getElementById("obBtn").classList.toggle("on",obActive());});}
 async function loadMarkets(){const sym=document.getElementById("sym");let list=null;try{const r=await fetch("/api/markets");const j=await r.json();if(Array.isArray(j)&&j.length)list=j;}catch(e){}
   if(!list)list=Object.entries(COINS).map(([k,v])=>({coin:v,sym:k,vol:0}));
   sym.innerHTML=list.map(m=>`<option value="${m.coin}"${m.coin===coin?" selected":""}>${escH(NAMES[m.sym]||m.sym)}</option>`).join("");}
@@ -1140,7 +1187,7 @@ async function openJournal(){
     const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");
     const pc=v=>v==null?'<span class="mut">…</span>':`<span style="color:${v>=0?'#26a69a':'#ef5350'}">${v>0?"+":""}${v.toFixed(1)}%</span>`;
     let h="<b style='color:#e6edf6'>Setups — % green after 4h</b>";
-    for(const s of (d.stats||[]).slice(0,8)){const w=s["4h"];h+=`<div style="margin:5px 0">${esc(s.coin.split(":").pop())} · ${esc(s.label)}<br><span class="mut">${s.n} signal${s.n>1?"s":""}${w?` · <b style="color:${w.win>=55?'#26a69a':w.win<=45?'#ef5350':'#e6edf6'}">${w.win}% green</b> +4h · median ${w.med>0?"+":""}${w.med}%`:" · results pending"}</span></div>`;}
+    for(const s of (d.stats||[]).slice(0,8)){const w=s["4h"];h+=`<div style="margin:5px 0">${esc(s.coin.split(":").pop())} · ${esc(s.label)}<br><span class="mut">${s.n} signal${s.n>1?"s":""}${w?` · <b style="color:${w.win>=55?'#26a69a':w.win<=45?'#ef5350':'#e6edf6'}">${w.win}% green</b> +4h${s.usual4h!=null?` (this market anyway: ${s.usual4h}%)`:""}${w.n<20?" · too few to judge":""} · median ${w.med>0?"+":""}${w.med}%`:" · results pending"}</span></div>`;}
     h+="<hr style='border:0;border-top:1px solid #1b2230;margin:8px 0'><b style='color:#e6edf6'>Recent signals</b>";
     for(const e of (d.entries||[]).slice(0,20)){const dt=new Date(e.ts*1000),o=e.out||{};
       const mm=(e.up!=null&&e.dd!=null)?` · <span style="color:#26a69a">↑${e.up>0?"+":""}${(+e.up).toFixed(1)}%</span> <span style="color:#ef5350">↓${(+e.dd).toFixed(1)}%</span>`:"";
@@ -1218,7 +1265,7 @@ function init(){mkChart();fillTypes();chips();
   document.getElementById("addBtn").onclick=e=>{const p=document.getElementById("indPop");if(p.classList.contains("on")){closePop();}else{closePops();openPop(null,e.target);}};
   document.getElementById("pType").onchange=e=>{params(e.target.value,null);if(!editId&&defColors[e.target.value])document.getElementById("pColor").value=defColors[e.target.value];};
   document.getElementById("pGo").onclick=goPop;
-  document.getElementById("alBtn").onclick=()=>openOnly("alerts");
+  document.getElementById("alBtn").onclick=()=>{if(openOnly("alerts"))renderHealth();};
   document.querySelectorAll("[data-close]").forEach(x=>x.onclick=()=>document.getElementById(x.dataset.close).classList.remove("on"));
   document.addEventListener("pointerdown",e=>{if(!e.target.closest(".pop,#barActions,#strip,#tools,#drawBtn,#wlBtn,#toast"))closePops();});
   document.addEventListener("keydown",e=>{if(e.key==="Escape")closePops();});
@@ -1242,32 +1289,39 @@ function init(){mkChart();fillTypes();chips();
   document.getElementById("hintX").onclick=()=>{clearMeasure();setTool("cursor");};
   setInterval(()=>{if(!document.hidden)loadAux();},300000);
   /* back from sleep or another app: the socket may be dead and candles missing */
-  let hid=0;document.addEventListener("visibilitychange",()=>{if(document.hidden){hid=Date.now();return;}if(hid&&Date.now()-hid>60000){loadAux();load_().then(ok=>{if(ok!==false)connect();});}});
+  let hid=0;document.addEventListener("visibilitychange",()=>{if(document.hidden){hid=Date.now();return;}if(hid&&Date.now()-hid>60000){load_().then(ok=>{if(ok!==false){connect();loadAux();}});}});
   document.getElementById("opGo").onclick=()=>{try{localStorage.opExp=document.getElementById("opExp").value;if(coin===NDX_COIN)localStorage.opQqq=document.getElementById("opQqq").checked?"1":"0";}catch(e){}document.getElementById("opPop").classList.remove("on");drawOptionLevels();};
   document.getElementById("opHistBtn").onclick=toggleHistory;
-  document.getElementById("obBtn").onclick=toggleOrderbookWalls;
-  const obParams=()=>{const v=parseFloat(document.getElementById("obMin").value);return {mn:isNaN(v)?1000000:Math.max(0,v),agg:+document.getElementById("obAgg").value||3};};
-  document.getElementById("obGo").onclick=()=>{const{mn,agg}=obParams();document.getElementById("obPop").classList.remove("on");obStartLive(mn,agg);};
-  document.getElementById("ftBtn").onclick=toggleFills;
-  document.getElementById("whBtn").onclick=toggleWhales;
+  document.getElementById("obBtn").onclick=openWalls;
+  /* empty box = automatic; choices are remembered on this device */
+  const numOr=(id,dflt)=>{const v=parseFloat(document.getElementById(id).value);return isNaN(v)?dflt:Math.max(0,v);};
+  const KEEP=["obAgg","obMin","ftHrs","ftAgg","ftMin"];
+  const keep=()=>KEEP.forEach(k=>{try{localStorage["hl_"+k]=document.getElementById(k).value;}catch(e){}});
+  KEEP.forEach(k=>{const v=localStorage["hl_"+k];if(v)document.getElementById(k).value=v;});
+  const obParams=()=>{keep();return[numOr("obMin",null),+document.getElementById("obAgg").value||3];};
+  document.getElementById("obGo").onclick=()=>{closePops();if(obLive){obStop();return;}obStartLive(...obParams());};
+  document.getElementById("obDel").onclick=deleteWallAlerts;
+  document.getElementById("ftBtn").onclick=openFills;
+  document.getElementById("whBtn").onclick=openWhales;
   document.getElementById("clnBtn").onclick=toggleCleanChart;
   document.getElementById("wlBtn").onclick=openWatchlist;
   document.getElementById("wlAdd").onclick=()=>toggleWatch();
   document.getElementById("domBtn").onclick=toggleDom;
   document.getElementById("dmX").onclick=()=>{domStop();};
   document.getElementById("dmNear").onchange=()=>{const v=domNearPct();document.getElementById("dmNear").value=v;try{localStorage.domNear=v;}catch(e){}if(domTimer)domTick();};
-  document.getElementById("whGo").onclick=()=>{const v=parseFloat(document.getElementById("whMin").value);const mn=isNaN(v)?100000:Math.max(0,v);try{localStorage.whMin=mn;}catch(e){}document.getElementById("whPop").classList.remove("on");whaleStart(mn);};
+  document.getElementById("whGo").onclick=()=>{closePops();if(whaleOn){whaleStop();return;}const mn=numOr("whMin",100000);try{localStorage.whMin=mn;}catch(e){}whaleStart(mn);};
+  document.getElementById("whMin").onchange=()=>{whaleMin=numOr("whMin",100000);try{localStorage.whMin=whaleMin;}catch(e){}if(whaleOn)whaleRefresh();else fetch(`/api/whales?coin=${encodeURIComponent(coin)}&min=${whaleMin}`).then(r=>r.json()).then(whaleListDraw).catch(()=>{});};
   document.getElementById("whAlertGo").onclick=async()=>{
     const b=document.getElementById("whAlertGo");const turnOn=!b.dataset.on;
     const v=parseFloat(document.getElementById("whAMin").value);const mn=isNaN(v)?250000:Math.max(0,v);
     try{
       const cfg=await(await fetch("/api/whalealert",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({on:turnOn,min:mn})})).json();
       updWhAlertBtn(cfg);
-      toast(cfg.on?`🔔 whale alerts ON — Telegram for any fill ≥ ${obMoney(cfg.min)} on watched coins (24/7)`:"🔕 whale alerts off");
+      toast(cfg.on?`Whale alerts are on for entries of ${obMoney(cfg.min)} or more, on all markets`:"Whale alerts are off");
     }catch(e){toast("couldn't update whale alerts");}
   };
-  document.getElementById("ftGo").onclick=()=>{const v=parseFloat(document.getElementById("ftMin").value);const mn=isNaN(v)?50000:Math.max(0,v);const agg=+document.getElementById("ftAgg").value||3;document.getElementById("ftPop").classList.remove("on");ftStart(mn,agg);};
-  document.getElementById("obAlertGo").onclick=()=>{const{mn,agg}=obParams();document.getElementById("obPop").classList.remove("on");drawOrderbookWalls(mn,agg,true);};
+  document.getElementById("ftGo").onclick=()=>{closePops();if(ftLive){ftStop();return;}keep();ftStart(numOr("ftMin",null),+document.getElementById("ftAgg").value||3,+document.getElementById("ftHrs").value||4);};
+  document.getElementById("obAlertGo").onclick=()=>{closePops();armWalls(...obParams());};
   document.getElementById("muteBtn").onclick=toggleMute;
   document.getElementById("confBtn").onclick=openConf;
   document.getElementById("longBtn").onclick=createLongPreset;
@@ -1281,10 +1335,10 @@ function init(){mkChart();fillTypes();chips();
   loadMute();
   document.getElementById("testBtn").onclick=async()=>{const r=document.getElementById("testRes");r.textContent="sending…";try{const d=await(await fetch("/api/test",{method:"POST"})).json();r.textContent=(d.ok?"✅ ":"⚠️ ")+d.detail;r.style.color=d.ok?"#26a69a":"#ef5350";}catch(e){r.textContent="⚠️ "+e;r.style.color="#ef5350";}};
   document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT"||e.target.tagName==="SELECT")return;const m={"1":"1m","2":"5m","3":"1h","4":"4h","5":"1d","6":"1w"};if(m[e.key])setTF(m[e.key]);const tk={t:"trend",r:"ray",e:"extended",m:"measure",f:"fib",a:"vwapanchor",h:"level",c:"cursor"};if(tk[e.key])setTool(tk[e.key]);if(e.key==="i")document.getElementById("addBtn").click();if(e.key==="v")toggleCleanChart();if(e.key==="Escape"){closePop();closeConf();clearMeasure();setTool("cursor");document.getElementById("alerts").classList.remove("on");}});
-  document.addEventListener("click",e=>{const p=document.getElementById("indPop");if(p.classList.contains("on")&&!p.contains(e.target)&&e.target.id!=="addBtn"&&!e.target.closest(".chip"))closePop();});
-  markSym();markTF();loadAux();
-  load_().then(loadIndicators).then(loadLevels).then(connect).catch(()=>{});loadWatchlist();}
-function setTF(i){interval=i;try{localStorage.hl_tf=i;}catch(e){}markTF();load_().then(ok=>{if(ok===false)return;connect();applyMarkers();});}
+  document.addEventListener("click",e=>{const p=document.getElementById("indPop");if(p.classList.contains("on")&&!p.contains(e.target)&&!e.target.closest("#addBtn")&&!e.target.closest(".chip"))closePop();});
+  markSym();markTF();
+  load_().then(()=>{loadAux();}).then(loadIndicators).then(loadLevels).then(connect).catch(()=>{});loadWatchlist();}
+function setTF(i){interval=i;try{localStorage.hl_tf=i;}catch(e){}markTF();load_().then(ok=>{if(ok===false)return;loadAux();connect();applyMarkers();});}
 init();
 </script>
 </body>
