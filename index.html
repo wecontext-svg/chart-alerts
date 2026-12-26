@@ -85,6 +85,8 @@
   .brrow span{grid-column:1/-1;color:var(--muted);font-size:11.5px;}
   .brbar{grid-column:1/-1;position:relative;height:4px;border-radius:2px;background:var(--border);}
   .brbar i{position:absolute;top:0;bottom:0;border-radius:2px;}
+  .brodds{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);padding:9px 11px;margin:0 0 10px;}
+  .brodds span{grid-column:1/-1;}.brodds div b{font-size:18px;color:var(--text);}
   .brtabs{display:flex;gap:4px;margin-bottom:10px;}
   .brtabs button{flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);color:var(--muted);font:inherit;font-weight:600;padding:7px 4px;cursor:pointer;}
   #brTf button{flex:none;padding:5px 12px;}
@@ -344,6 +346,7 @@
       <p><b>Order-book walls, up to ±10.</b> Compares orders waiting to buy and to sell within 1% of price, smoothed over about 2 minutes.</p>
       <p><b>Fills, up to ±5.</b> Compares aggressive buying and selling in the last 4 hours.</p>
       <p><b>Whales, up to ±5.</b> Compares big buys and sells in the last 24 hours. Needs at least 3.</p>
+      <p><b>The chance to get back up</b> (SPX and NDX) is separate from the number. It uses the standard formula for reaching a price, with the volatility that options are priced at. Checked on about 1,700 market days since 2013: when it said about 60%, price got there 71% of the time within 30 days, and when it said about 80%, 82%. The 90-day chances turned out a bit too low. A crash can still break it.</p>
       <p>A tool with no data counts as 0. How the tools are weighed is a judgement and has not been tested on past trades yet.</p></details>
     <button class="add" id="brHide" style="width:100%;margin-top:10px">Hide number from chart</button>
   </div>
@@ -1037,7 +1040,7 @@ function brainDraw(){
   const e=document.getElementById("brain"),b=document.getElementById("brBody");
   if(!brain){b.textContent="loading…";return;}
   const col=brCol(brain.score);e.style.setProperty("--bc",col);e.textContent=`🧠 ${sgn(brain.score)}${isPhone()?"":" "+brain.label}${brain.tf==="1h"?" · 1h":""}`;
-  b.innerHTML=`<div style="display:flex;align-items:baseline;gap:8px;margin:2px 0 8px"><b style="font-size:26px;color:${col}">${sgn(brain.score)}</b><b style="font-size:15px;color:${col}">${escH(brain.label)}</b><span>${escH(nameOf(brain.coin))}</span></div>${brThen()}`+
+  b.innerHTML=`<div style="display:flex;align-items:baseline;gap:8px;margin:2px 0 8px"><b style="font-size:26px;color:${col}">${sgn(brain.score)}</b><b style="font-size:15px;color:${col}">${escH(brain.label)}</b><span>${escH(nameOf(brain.coin))}</span></div>${brThen()}${brOdds()}`+
     brain.parts.map(p=>{const w=Math.abs(p.pts)/p.max*50,cc=p.v==null||!p.pts?"var(--muted)":p.pts>0?"#26a69a":"#ef5350";
       return`<div class="brrow"><b style="color:var(--text)">${BRN[p.k]}${p.k==="trend"?` (${brain.tf})`:""}</b><b style="color:${cc}">${p.v==null?"no data":`${sgn(p.pts)} of ${p.k==="trend"?"":"±"}${p.max}`}</b><div class="brbar"><i style="width:${w}%;left:${p.pts<0?50-w:50}%;background:${cc}"></i></div><span>${escH(p.txt)}</span></div>`;}).join("");
 }
@@ -1063,6 +1066,13 @@ function brBtn(){document.getElementById("brToggle").textContent=brainOn?"🧠 H
 function brTfDraw(){document.querySelectorAll("#brTf button").forEach(b=>{b.classList.toggle("on",b.dataset.f===brTf);b.setAttribute("aria-pressed",b.dataset.f===brTf);});document.getElementById("brAlTf").textContent=brTf;}
 function setBrTf(f){if(f===brTf)return;brTf=f;try{localStorage.hl_brain_tf=f;}catch(e){}brTfDraw();brainReset();drawOverlay();}
 function openBrain(){if(openOnly("brPop")){brainDraw();brAlerts();if(brTab==="hist")brHistory();if(!brain||Date.now()-brainAt>10000)brainTick();}}
+/* chance of getting back to the high before the drop; not part of the number */
+function brOdds(){
+  const o=brain.odds;if(!o)return"";const pc=p=>Math.max(5,Math.min(95,5*Math.round(p*20))),lbl=o.drop?"the high before this drop":"the 10-day high",
+    low=`1 in 5 chance of a fall to ${fp(o.low)} (−${((1-o.low/brain.px)*100).toFixed(1)}%) within 30 days`;
+  if(o.p30==null)return`<div class="brodds"><span>Price is at ${lbl}. ${low}.</span></div>`;
+  return`<div class="brodds"><span>Chance to get back to <b style="color:var(--text)">${fp(o.target)}</b>, ${lbl}</span><div><b>${pc(o.p30)}%</b> within 30 days</div><div><b>${pc(o.p90)}%</b> within 90 days</div><span>${low}.</span></div>`;
+}
 /* where the number was an hour and a day ago */
 function brThen(){
   const out=[[3600,"1 hour ago"],[86400,"24 hours ago"]].map(([s,n])=>{const t=brain.t-s,r=brainHist.reduce((a,x)=>!a||Math.abs(x[0]-t)<Math.abs(a[0]-t)?x:a,null);return r&&Math.abs(r[0]-t)<=1200?`${n}: <b style="color:var(--text)">${sgn(r[1])}</b>`:"";}).filter(Boolean);

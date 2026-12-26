@@ -12,7 +12,7 @@ always-on host it alerts 24/7 whether or not the chart tab is open.
 Run:  TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... python3 server.py
 Open: http://127.0.0.1:8000
 """
-import asyncio, collections, hashlib, hmac, html, json, math, os, re, ssl, time
+import asyncio, collections, hashlib, hmac, html, json, math, os, re, ssl, statistics, time
 import datetime as dt
 from pathlib import Path
 from urllib.parse import quote
@@ -2834,6 +2834,73 @@ async def _brain_options(coin, px, rng):
     return v, txt
 
 
+# ---- chance of getting back to the owner's target ----
+# Standard barrier formula: the chance that price touches a level within T is
+# 2 x N(-distance / (volatility x sqrt(T))), with the volatility that options are
+# priced at. Checked for SPX and NDX only: on days since 2013 the 30-day chances
+# came true about as often as stated; over 90 days they are on the cautious side.
+_brain_iv_memo = {}   # symbol -> (data date, volatility)
+
+
+def _atm_iv(chain):
+    """Volatility of ~30-day options with strikes within 1% of price, or None."""
+    spot, data_day, exps = chain["spot"], dt.date.fromisoformat(chain["date"]), {}
+    if not spot:
+        return None
+    for exp, _, strike, _, iv in chain["rows"]:
+        if iv > 0 and abs(strike / spot - 1) < 0.01:
+            exps.setdefault(exp, []).append(iv)
+    pts = sorted(((dt.date.fromisoformat(e) - data_day).days, statistics.median(v))
+                 for e, v in exps.items() if len(v) >= 4)
+    pts = [p for p in pts if 7 <= p[0] <= 120]
+    below, above = [p for p in pts if p[0] <= 30], [p for p in pts if p[0] >= 30]
+    if below and above:
+        (d0, v0), (d1, v1) = below[-1], above[0]
+        w = 0 if d0 == d1 else (30 - d0) / (d1 - d0)
+        return math.sqrt((v0 * v0 * d0 * (1 - w) + v1 * v1 * d1 * w) / 30)
+    return (below[-1] if below else above[0])[1] if pts else None
+
+
+def _touch_chance(px, level, iv, days):
+    z = abs(math.log(level / px)) / (iv * math.sqrt(days / 365))
+    return math.erfc(z / math.sqrt(2))
+
+
+def _brain_target(cs):
+    """(highest price of the 10 days before the drop, True) in a downtrend, else
+    (highest price of the last 10 days, False). None if unknown."""
+    state, i = _down_start(cs)
+    if state is None:
+        return None
+    end = i if state == "down" else len(cs) - 1
+    since = cs[end]["t"] - 10 * 86400 * 1000
+    return max(c["h"] for c in cs[:end + 1] if c["t"] >= since), state == "down"
+
+
+async def _brain_odds(coin, px, target):
+    """{target, drop, p30, p90, low} or None when it can't be worked out."""
+    if coin not in OPT_DAILY or not target or (await get_option_levels_cached(coin)).get("error"):
+        return None
+    sym = _opt_symbol(coin)
+    chain = await load_chain(sym)
+    if _brain_iv_memo.get(sym, (None,))[0] != chain["date"]:
+        _brain_iv_memo[sym] = (chain["date"], await asyncio.to_thread(_atm_iv, chain))
+    iv, (level, drop) = _brain_iv_memo[sym][1], target
+    if not iv:
+        return None
+    out = {"target": level, "drop": drop, "iv": round(iv, 4),
+           "low": px * math.exp(-1.2816 * iv * math.sqrt(30 / 365))}  # touched 1 time in 5
+    if level > px * 1.003:
+        out |= {"p30": round(_touch_chance(px, level, iv, 30), 3),
+                "p90": round(_touch_chance(px, level, iv, 90), 3)}
+    return out
+
+
+def _pct5(p):
+    """Rounded to 5%: more digits would claim more than anyone can know."""
+    return f"{max(5, min(95, 5 * round(p * 20)))}%"
+
+
 async def _brain_book(session, coin):
     """(price, imbalance of waiting orders within 1%), smoothed over ~2 minutes
     because orders come and go every second."""
@@ -2890,13 +2957,15 @@ async def compute_brain(session, coin):
     if not d1:  # unknown: guessing could fire an alert
         raise RuntimeError("no daily candles")
     rng = _day_range(d1)
-    trend = {}
+    trend, odds = {}, {}
     for tf in BRAIN_TFS:
         try:
             trend[tf] = await _brain_trend(session, coin, px, rng, tf)
+            cs = closed_only(await get_candles(session, coin, tf, live=False))
+            odds[tf] = await _brain_odds(coin, px, _brain_target(cs))
         except Exception as e:
             print("brain trend error", coin, tf, e)  # the other timeframe still works
-    return {"t": int(time.time()), "px": px, "trend": trend,
+    return {"t": int(time.time()), "px": px, "trend": trend, "odds": odds,
             "rest": {"options": await _brain_options(coin, px, rng), "walls": (walls, wtxt),
                      "fills": _brain_fills(coin), "whales": _brain_whales(coin)}}
 
@@ -2914,7 +2983,7 @@ def _brain_view(coin, base, tf):
     label = ("Buy zone" if score >= 40 and setup else "Leans buy" if score >= 15
              else "Mixed" if score > -15 else "Leans sell" if score > -40 else "Sell pressure")
     return {"coin": coin, "tf": tf, "t": base["t"], "px": base["px"], "score": score, "label": label,
-            "setup": setup, "parts": parts}
+            "setup": setup, "parts": parts, "odds": base["odds"].get(tf)}
 
 
 async def brain_now(session, coin, max_age=5, tf=BRAIN_TFS[0]):
@@ -2972,6 +3041,10 @@ def brain_alert_check(a, score):
 def format_brain_alert(a, r):
     rows = "\n".join(f"{p['k']} " + ("no data" if p["v"] is None else f"{p['pts']:+d}")
                      + f" · {esc(p['txt'])}" for p in r["parts"])
+    o = r.get("odds")
+    if o and "p30" in o:
+        rows += (f"\nchance to get back to {_px_text(o['target'])}: {_pct5(o['p30'])} within 30 days, "
+                 f"{_pct5(o['p90'])} within 90 days")
     way = "rose to" if a["op"] == "up" else "fell to"
     return (f"🧠 <b>{esc(a['coin'].split(':')[-1])}</b> Brain ({r['tf']} trend) {way} <b>{r['score']:+d}</b> "
             f"({esc(r['label'])})\nyour number: {a['value']:+d} · price {_px_text(r['px'])}\n{rows}"
