@@ -12,7 +12,7 @@ always-on host it alerts 24/7 whether or not the chart tab is open.
 Run:  TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... python3 server.py
 Open: http://127.0.0.1:8000
 """
-import asyncio, bisect, collections, gzip, hashlib, hmac, html, json, math, os, re, ssl, statistics, time
+import asyncio, bisect, collections, gzip, hashlib, hmac, html, json, math, os, re, shutil, ssl, statistics, tarfile, threading, time
 import datetime as dt
 from pathlib import Path
 from urllib.parse import quote
@@ -76,7 +76,8 @@ levels_lock = asyncio.Lock()
 # read is kept next to the original and the newest good backup is used.
 BACKUP_DIR = STATE_DIR / "backups"
 BACKUP_FILES = ("levels.json", "settings.json", "indicators.json",
-                "journal.json", "option_history.json")
+                "journal.json", "option_history.json", "buys.json", "tickets.json", "sessions.json",
+                "trades.json")
 BACKUP_KEEP = 14
 
 
@@ -129,6 +130,95 @@ def daily_backup():
         for f in old.iterdir():
             f.unlink()
         old.rmdir()
+
+
+# ---------- quiet records for later tests ----------
+# Data that nobody can download again later. Nothing in the app reads it.
+# STATE_DIR/record/<kind>-YYYY-MM.jsonl, one JSON object per line; finished
+# months are compressed. Kinds:
+#   markets  {t, m: {coin: [open positions, hourly funding, mark price, index price]}}
+#   flow     {c: coin, t: start of 5 minutes, z: {price zone: [buy $, sell $, trades]}}
+#   walls    {c, t, bid, ask, bids/asks: [[low, high, $], ...] biggest first}
+#   whales   {c, t, side, u, px, sz, ntl, n, t2}: whale entries that left whales.json
+#   candles  {c, d: UTC day, k: [[t, open, high, low, close, volume], ...]} of 5 minutes
+# After a crash a line can be there twice (use the last) or be cut off (skip it).
+# record/options/<symbol>-<day>.json.gz is the full option chain of one day,
+# record/brain-before.json.gz the Brain readings from before this version. New
+# readings are in brain_log, each with its numbers and the rules that made it.
+RECORD_DIR = STATE_DIR / "record"
+RECORD_FREE = 1_000_000_000  # stop recording below 1 GB free: alerts need the disk more
+_record_wait = collections.deque(maxlen=5000)  # (kind, line) not on disk yet
+_record_lock = threading.Lock()
+
+
+def record(kind, obj):
+    """Queue one line. Never raises, never touches the disk."""
+    try:
+        _record_wait.append((kind, json.dumps(obj, separators=(",", ":"))))
+    except Exception as e:
+        print("record error", kind, type(e).__name__, e)
+
+
+def _record_room():
+    return shutil.disk_usage(STATE_DIR).free >= RECORD_FREE
+
+
+def record_flush():
+    """Write what is queued. Run in a thread. Never raises; lines that couldn't
+    be written stay queued for the next try."""
+    with _record_lock:
+        try:
+            if not _record_wait or not _record_room():
+                return
+            RECORD_DIR.mkdir(parents=True, exist_ok=True)
+            month = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m")
+            groups = {}
+            for _ in range(len(_record_wait)):
+                kind, line = _record_wait.popleft()
+                groups.setdefault(kind, []).append(line)
+        except Exception as e:
+            print("record error", type(e).__name__, e)
+            return
+        for kind, lines in groups.items():
+            try:
+                with open(RECORD_DIR / f"{kind}-{month}.jsonl", "ab+") as f:
+                    if f.tell():
+                        f.seek(-1, os.SEEK_END)
+                        if f.read(1) != b"\n":  # cut off by a crash
+                            f.write(b"\n")
+                    f.write(("\n".join(lines) + "\n").encode())
+            except Exception as e:
+                print("record error", kind, type(e).__name__, e)
+                _record_wait.extend((kind, x) for x in lines)
+        try:
+            for old in RECORD_DIR.glob("*.jsonl"):
+                if old.stem[-7:] < month:
+                    _record_gzip(old, old.with_name(old.name + ".gz"))
+                    old.unlink()
+        except Exception as e:
+            print("record error", type(e).__name__, e)
+
+
+def _record_gzip(src, dst):
+    """Compress piece by piece, so a big month doesn't fill the memory."""
+    tmp = dst.with_name(dst.name + ".tmp")
+    with open(src, "rb") as a, gzip.open(tmp, "wb", 6) as b:
+        shutil.copyfileobj(a, b, 1 << 16)
+    os.replace(tmp, dst)
+
+
+def record_file(name, make):
+    """Save one compressed file if it isn't there yet. Run in a thread."""
+    try:
+        f = RECORD_DIR / name
+        if f.exists() or not _record_room():
+            return
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_bytes(gzip.compress(make().encode(), 6))
+        os.replace(tmp, f)
+    except Exception as e:
+        print("record error", name, type(e).__name__, e)
 
 
 # ---------- Hyperliquid requests ----------
@@ -319,6 +409,8 @@ def save_outbox():
 # max pain / walls / gamma flip drift over time. Builds forward from first use
 # (historical OI isn't available for free). { coin: { "YYYY-MM-DD": {...} } }
 OPTHIST_FILE = STATE_DIR / "option_history.json"
+OPTHIST_KEEP = 1300  # trading days per coin, about 5 years
+OPTHIST_SHOW = 180   # the newest ones, shown on the page
 
 
 def load_opthist():
@@ -342,9 +434,8 @@ def record_opt_snapshot(coin, res):
     h = OPTHIST.setdefault(coin, {})
     h[day] = {k: res.get(k) for k in
               ("max_pain", "call_wall", "put_wall", "gamma_flip", "spot")}
-    # keep the most recent ~180 days per coin
-    if len(h) > 180:
-        for d in sorted(h)[:-180]:
+    if len(h) > OPTHIST_KEEP:
+        for d in sorted(h)[:-OPTHIST_KEEP]:
             h.pop(d, None)
     save_opthist()
 
@@ -668,6 +759,29 @@ def _utc_now():
     return dt.datetime.now(dt.timezone.utc)
 
 
+def _new_york(now):
+    y = now.year  # US summer time: second Sunday of March to first of November
+    mar, nov = dt.date(y, 3, 8), dt.date(y, 11, 1)
+    summer = (mar + dt.timedelta(days=6 - mar.weekday()) <= now.date()
+              < nov + dt.timedelta(days=6 - nov.weekday()))
+    return now - dt.timedelta(hours=4 if summer else 5)
+
+
+AM_SETTLED = ("SPX", "NDX")  # their big monthly options end at the New York open, not at the close
+
+
+def _opened_day(now):
+    """Today's date in New York once the stock market has opened there, else None."""
+    ny = _new_york(now)
+    return ny.date() if ny.hour * 60 + ny.minute >= 9 * 60 + 30 else None
+
+
+def _is_monthly(day, listed):
+    """The third Friday, or the Thursday before when that Friday is a holiday."""
+    fri = day + dt.timedelta(days=4 - day.weekday())
+    return 15 <= fri.day <= 21 and (day == fri or (day.weekday() == 3 and fri not in listed))
+
+
 def _opt_symbol(coin):
     """HL symbol (xyz:NVDA) -> option underlying (NVDA). Price scales verified
     1:1 for the two indices: xyz:SP500≈SPX, xyz:XYZ100≈NDX."""
@@ -823,15 +937,15 @@ async def compute_qqq_on_ndx(session, mode="near"):
 async def levels_from_chain(chain, mode):
     """Memoised, and computed off the event loop: an index chain has ~30,000
     contracts, which would stall alerts for seconds."""
-    today = _utc_now().date()
+    today, opened = _utc_now().date(), _opened_day(_utc_now())
     memo = _levels_memo.get(chain["sym"], {})
-    tag = (chain["date"], today)
+    tag = (chain["date"], today, opened)
     gkey, key = tag + ("gamma",), tag + (mode,)
     if key not in memo:
-        memo = {k: v for k, v in memo.items() if k[:2] == tag}
+        memo = {k: v for k, v in memo.items() if k[:3] == tag}
         if gkey not in memo:
             memo[gkey] = await asyncio.to_thread(_gamma_levels, chain, today)
-        memo[key] = await asyncio.to_thread(_wall_levels, chain, mode, today)
+        memo[key] = await asyncio.to_thread(_wall_levels, chain, mode, today, opened)
         _levels_memo[chain["sym"]] = memo
     res = memo[key]
     return res if res.get("error") else {**res, **memo[gkey]}
@@ -871,11 +985,12 @@ def _gamma_levels(chain, today):
             "net_gex": round(net_gex, 1) if net_gex is not None else None}
 
 
-def _wall_levels(chain, mode, today):
+def _wall_levels(chain, mode, today, opened=None):
     """Max pain + call/put walls for one expiry.
     mode: "near" = nearest expiry (for SPX/NDX that's the DAILY; for most
     stocks the Friday weekly) · "week" = next Friday · "month" = 3rd-Friday
-    opex (biggest OI, most structural)."""
+    opex (biggest OI, most structural). opened = _opened_day: on the morning of the
+    monthly expiry most contracts of SPX and NDX have just ended, so that date is over."""
     sym = chain["sym"]
     byexp = {}  # exp_date -> {"C": {strike: oi}, "P": {strike: oi}}
     for exp, cp, strike, oi, _iv in chain["rows"]:
@@ -883,16 +998,17 @@ def _wall_levels(chain, mode, today):
         d[cp][strike] = d[cp].get(strike, 0) + oi
     byexp = {dt.date.fromisoformat(k): v for k, v in byexp.items()}
 
-    future = sorted(e for e in byexp if e >= today)
+    future = sorted(e for e in byexp if e >= today and not (
+        e == opened and sym in AM_SETTLED and _is_monthly(e, byexp)))
     if not future:
         return {"error": f"No upcoming expiry for {sym}."}
     if mode == "month":
         # standard monthly opex = 3rd Friday; else whatever is closest to ~30d
-        m3 = [e for e in future if e.weekday() == 4 and 15 <= e.day <= 21]
+        m3 = [e for e in future if _is_monthly(e, byexp)]
         exp = m3[0] if m3 else min(future, key=lambda e: abs((e - today).days - 30))
     elif mode == "week":
         # next Friday (the classic weekly) — falls back to nearest expiry
-        fr = [e for e in future if e.weekday() == 4]
+        fr = [e for e in future if e.weekday() == 4 or (e.weekday() == 3 and e + dt.timedelta(days=1) not in byexp)]
         exp = fr[0] if fr else future[0]
     else:
         exp = future[0]
@@ -943,7 +1059,7 @@ async def api_option_levels(request):
 async def api_option_history(request):
     """Daily series of recorded option levels for charting the trend."""
     h = OPTHIST.get(request.query.get("coin", ""), {})
-    return web.json_response([dict(date=d, **v) for d, v in sorted(h.items())])
+    return web.json_response([dict(date=d, **v) for d, v in sorted(h.items())[-OPTHIST_SHOW:]])
 
 
 # ---------- 📊 order book ----------
@@ -1195,15 +1311,19 @@ def _flow_text(parts):
 
 
 def _trim_flow():
+    """Drop totals older than a day; those of SPX and NDX go to the records."""
     cut = time.time() - FLOW_KEEP - FLOW_BUCKET
-    for bs in FLOW.values():
-        for b in [b for b in bs if b < cut]:
-            del bs[b]
+    for coin, bs in FLOW.items():
+        for b in sorted(b for b in bs if b < cut):
+            z = bs.pop(b)
+            if coin in OPT_DAILY:
+                record("flow", {"c": coin, "t": b, "z": z})
 
 
 def save_stream_state():
     """Everything at once, on shutdown."""
     _trim_flow()
+    record_flush()
     write_text_safe(WHALES_FILE, "{" + ",".join(_coin_parts(WHALES)) + "}")
     write_text_safe(FLOW_FILE, _flow_text(list(_coin_parts(FLOW))))
 
@@ -1227,6 +1347,7 @@ async def save_stream_state_gently(flow):
         # ids are taken after the last market, so a restart can only miss a
         # trade that arrived during this save, never count one twice
         text = _flow_text(await parts(FLOW))
+        await asyncio.to_thread(record_flush)  # first, so a crash can't lose the dropped totals
         await asyncio.to_thread(write_text_safe, FLOW_FILE, text)
 
 
@@ -1236,11 +1357,19 @@ def _round_sig(px, n_sig):
     return round(px, int(n_sig) - 1 - math.floor(math.log10(abs(px))))
 
 
-def _trim_whales(lst):
+def _trim_whales(coin, lst):
+    """Keep the list short enough for the page. What leaves it goes to the records:
+    everything of SPX and NDX, elsewhere the big ones."""
     cutoff = (time.time() - WHALE_KEEP_DAYS * 86400) * 1000
-    lst = [w for w in lst if w["t"] >= cutoff]
-    old, recent = lst[:-WHALE_KEEP_RECENT], lst[-WHALE_KEEP_RECENT:]
-    return [w for w in old if w["ntl"] >= WHALE_BIG_USD][-WHALE_KEEP_BIG:] + recent
+    new = [w for w in lst if w["t"] >= cutoff]
+    old, recent = new[:-WHALE_KEEP_RECENT], new[-WHALE_KEEP_RECENT:]
+    keep = [w for w in old if w["ntl"] >= WHALE_BIG_USD][-WHALE_KEEP_BIG:] + recent
+    if len(keep) < len(lst):
+        kept = {id(w) for w in keep}
+        for w in lst:
+            if id(w) not in kept and (coin in OPT_DAILY or w["ntl"] >= WHALE_BIG_USD):
+                record("whales", {"c": coin, **w})
+    return keep
 
 
 def ingest_trades(trades):
@@ -1291,7 +1420,7 @@ def _add_to_entry(coin, side, who, px, sz, ntl, ms):
         if e["rec"] is None:
             e["rec"] = {"t": e["t"], "side": side, "u": who[:10]}
             WHALES.setdefault(coin, []).append(e["rec"])
-            WHALES[coin] = _trim_whales(WHALES[coin])
+            WHALES[coin] = _trim_whales(coin, WHALES[coin])
         e["rec"].update(px=float(f"{e['ntl'] / e['sz']:.7g}"), sz=float(f"{e['sz']:.7g}"),
                         ntl=round(e["ntl"], 2), n=e["n"], t2=e["last"])
         _dirty["whales"] = True
@@ -2713,15 +2842,33 @@ def _brain_points_fill(p):
 # The points in use: the owner's own from the Brain's Points tab, else the ones above.
 _own_points = _brain_points_fill(SETTINGS.get("brain_points"))
 BRAIN_W = {k: (_own_points if _brain_points_ok(_own_points) else BRAIN_W0)[k] for k in BRAIN_W0}
+
+
+def _brain_rules():
+    """One word for the rules in use. It changes by itself when the Brain's code
+    does, so readings made by different rules can be told apart."""
+    try:
+        code = Path(__file__).read_text(encoding="utf-8")
+        a = code.index("\n# ---------- 🧠 Brain:")
+        return hashlib.sha256(code[a:code.index("\n# ---------- ", a + 1)].encode()).hexdigest()[:8]
+    except Exception:
+        return "unknown"
+
+
 BRAIN_TFS = ("4h", "1h")  # timeframes the trend part can use; the first is the default
-BRAIN_FRESH_DAYS = 10     # a downtrend start counts this long
+# Raised when readings change their meaning. Version 2: a downtrend counts fully as
+# long as it lasts, NDX without QQQ, price action from 5m only, the target of an open
+# trade stays locked. Readings from before are shown but no longer used to judge tools.
+BRAIN_VERSION = 2
 BRAIN_FILE = STATE_DIR / "brain.json"
+BRAIN_RULES = _brain_rules()  # saved with every reading
 BRAIN_KEEP_DAYS = 365
 BRAIN_EVERY = 300
 BRAIN_FINE_DAYS = 7       # older readings are thinned to one per 15 minutes
 BRAIN = read_state(BRAIN_FILE, dict, {})  # coin -> [[t, score, trend, options, walls, fills, whales, px, 1h trend,
 #            4h chance, 4h target, 1h chance, 1h target, action 5m, action 1h,
-#            ups 5m, downs 5m, ups 1h, downs 1h, bounce]]; score and trend are 4h. The score is
+#            ups 5m, downs 5m, ups 1h, downs 1h, bounce, max pain part of options]]; score and
+#            trend are 4h, the three 1h action values are empty from version 2 on. The score is
 #            the number shown then; the history recounts it with the points in use (_brain_rows)
 _brain_walls = {}   # coin -> (time, smoothed imbalance)
 _brain_cache = {}   # coin -> (time, result)
@@ -2793,6 +2940,17 @@ def _brain_level(coin, cs, d1, px, now=None):
             "at": px <= level, "hit": hit and hit // 1000, "day": day, "days": BUY_LEVEL_DAYS}
 
 
+def _down_count(cs, ema_len=50, lookback=50, thresh=0.70):
+    """(how many of the last candles closed under the average, how many make a
+    downtrend, how many it was 6 candles ago) or None: the countdown to the next
+    signal of _down_start."""
+    if len(cs) < ema_len + lookback + 7:
+        return None
+    closes = [c["c"] for c in cs]
+    below = [e is not None and c < e for c, e in zip(closes, _ema_series(closes, ema_len))]
+    return sum(below[-lookback:]), math.floor(lookback * thresh + 1e-9) + 1, sum(below[-lookback - 6:-6])
+
+
 async def _brain_trend(session, coin, px, d1, tf):
     cs = closed_only(await get_candles(session, coin, tf, live=False))
     if not cs:  # unknown, not "no trend": the missing points could fire an alert
@@ -2800,17 +2958,15 @@ async def _brain_trend(session, coin, px, d1, tf):
     state, i = _down_start(cs)
     if state is None:
         return None, f"not enough {tf} candles yet"
-    if state == "up":
-        return 0.0, f"{tf} uptrend: no downtrend entry now"
-    if state == "none":
-        return 0.0, f"no {tf} trend: no downtrend entry now"
+    if state != "down":
+        now = f"{tf} uptrend" if state == "up" else f"no {tf} trend"
+        return 0.0, now + (": no downtrend running, your trade is still open" if open_trade(coin)
+                           else ": no downtrend entry now")
     start = cs[i]["c"]
     days = (time.time() - (cs[i]["t"] / 1000 + _TF_SEC[tf])) / 86400
     move = (px - start) / start * 100
     ago = f"{days * 24:.0f}h" if days < 2 else f"{days:.0f} days"
     txt = f"{tf} downtrend started {ago} ago at {_px_text(start)}, price {move:+.1f}% since"
-    if days > BRAIN_FRESH_DAYS:
-        return 0.2, txt + " (old signal)"
     rng = _start_range(coin, d1, cs[i]["t"] + _TF_SEC[tf] * 1000)
     if rng and px <= start - rng:
         return 1.0, txt + ", a full average day's range lower"
@@ -2838,22 +2994,19 @@ def _trend_recent(cs, n, ema_len=50, lookback=50, thresh=0.70):
 
 
 async def _brain_action(session, coin):
-    """(reading, text, saved values): how the 5m and 1h trends behaved in the past
-    4 hours. More downtrend counts as good for buying, as in the owner's method."""
-    got, said = {}, []
-    for tf in ("5m", "1h"):
-        n = ACTION_HOURS * 3600 // _TF_SEC[tf]
-        r = _trend_recent(closed_only(await get_candles(session, coin, tf, live=False)), n)
-        if r is None:
-            return None, f"not enough {tf} candles yet", [None] * 6
-        got[tf] = (round((r[3] - r[2]) / n, 2), r[0], r[1])
+    """(reading, text, saved values): how the 5m trend behaved in the past 4 hours.
+    More downtrend counts as good for buying, as in the owner's method."""
+    n = ACTION_HOURS * 3600 // _TF_SEC["5m"]
+    r = _trend_recent(closed_only(await get_candles(session, coin, "5m", live=False)), n)
+    if r is None:
+        return None, "not enough 5m candles yet", [None] * 6
+    v = round((r[3] - r[2]) / n, 2)
 
-        def hm(k):
-            m = k * _TF_SEC[tf] // 60
-            return f"{m // 60}h{m % 60:02d}" if m % 60 else f"{m // 60}h"
-        said.append(f"{tf}: turned up {r[0]}x, down {r[1]}x, {hm(r[2])} in uptrend, {hm(r[3])} in downtrend")
-    a, b = got["5m"], got["1h"]
-    return (a[0] + b[0]) / 2, "past 4h · " + " · ".join(said), [a[0], b[0], *a[1:], *b[1:]]
+    def hm(k):
+        m = k * _TF_SEC["5m"] // 60
+        return f"{m // 60}h{m % 60:02d}" if m % 60 else f"{m // 60}h"
+    return (v, f"past 4h on 5m: turned up {r[0]}x, down {r[1]}x, {hm(r[2])} in uptrend, {hm(r[3])} in downtrend",
+            [v, None, r[0], r[1], None, None])
 
 
 # ---- Bounce: is price stretched down in a way that is usually followed by a rise? ----
@@ -2987,182 +3140,65 @@ async def _brain_bounce(session, coin):
                           f"last 10 candles · strength {s:+.1f}, high from +1")
 
 
-# --- "Fitted to the past": rules a computer picked from about 1.2 million so that 90%
-# of the signals since 1999 were right. Asked for by the owner as a look at the past;
-# the same method was right only 63% of the time on years it had not seen (any day: 60%).
-# It gives no points and no alerts. Right = the close 5 weekdays later is higher.
-FIT_RULES = (
-    (("downrow", ">", 3), ("age", "<=", 2)),
-    (("dd40", ">", -5.75), ("e20", "<=", -2.58)),
-    (("m1", "<=", 0.71), ("e50", ">", -0.37), ("age", ">", 10)),
-    (("rsi2", "<=", 5.65), ("m10", ">", -2.51), ("e9", ">", -1.69)),
-    (("bounce", "<=", 1.67), ("dd40", "<=", -6.41), ("calm", "<=", 1.54)),
-)
-FIT_MADE = 1798243200_000  # 26 Dec 2026: days from here on are new to the rules
-FIT_HOLD = 5
-FIT_WARM = 80              # weekdays needed before the averages settle
-FIT_FILE = STATE_DIR / "fitted.json"
-FIT = read_state(FIT_FILE, dict, {})  # coin -> {"upto": ms, "sig": [[candle ms, close, close 5 weekdays later or None]]}
-_fit_memo = {}
-
-
-def _fit_flags(cs):
-    """For each finished weekday candle: the numbers of the rules that fit (empty
-    outside a downtrend), or None while there is too little history."""
-    c, h, l = ([x[k] for x in cs] for k in "chl")
-    n = len(c)
-    ema = {}
-    for span in (9, 20, 50):
-        e, ema[span] = c[0], []
-        for x in c:
-            e += (x - e) * 2 / (span + 1)
-            ema[span].append(e)
-    below = [x < e for x, e in zip(c, ema[9])]
-    out, up, dn, row, age = [], 0.0, 0.0, 0, 0
-    for i in range(n):
-        d = c[i] - c[i - 1] if i else 0.0
-        r = math.log(c[i] / c[i - 1]) if i else 0.0
-        if i == 1:
-            up, dn = max(r, 0.0), max(-r, 0.0)
-        elif i:
-            up, dn = (up + max(r, 0.0)) / 2, (dn + max(-r, 0.0)) / 2
-        row = row + 1 if d < 0 else 0
-        down = i >= 8 and sum(below[i - 8:i + 1]) / 9 > 0.7
-        age = age + 1 if down else 0
-        if i < FIT_WARM:
-            out.append(None)
-            continue
-        rng = sum(a - b for a, b in zip(h[i - 13:i + 1], l[i - 13:i + 1])) / 14
-        if not down or not rng:
-            out.append([])
-            continue
-        v = {"downrow": row, "age": age, "dd40": (c[i] - max(h[i - 39:i + 1])) / rng, "m1": d / rng,
-             "m10": (c[i] - c[i - 10]) / rng, "rsi2": 100 * up / (up + dn) if up + dn else 50,
-             "calm": rng / c[i] * 100, "bounce": _bounce_score(cs[:i + 1]),
-             **{f"e{k}": (c[i] - ema[k][i]) / rng for k in ema}}
-        out.append([k for k, rule in enumerate(FIT_RULES, 1)
-                    if all(v[f] is not None and (v[f] > x if op == ">" else v[f] <= x) for f, op, x in rule)])
-    return out
-
-
-def _brain_fit(coin, d1):
-    """{now, day, last, rules, past, new} for the panel, or None. "new" holds the signals
-    since the rules were made; they are saved, so that record can't change later."""
-    if coin not in BOUNCE_COINS:
-        return None
-    cs = [c for c in d1 if dt.datetime.fromtimestamp(c["t"] / 1000, dt.timezone.utc).weekday() < 5]
-    if len(cs) <= FIT_WARM:
-        return None
-    if coin in _fit_memo and _fit_memo[coin][0] == cs[-1]["t"]:
-        return _fit_memo[coin][1]
-    flags = _fit_flags(cs)
-    at = {c["t"]: i for i, c in enumerate(cs)}
-    ent = FIT.get(coin) or {"upto": 0, "sig": []}
-    saved = {"upto": ent["upto"], "sig": [list(x) for x in ent["sig"]]}
-    past, last = [], None  # last = index of the latest signal
-    for i, c in enumerate(cs):
-        if c["t"] >= FIT_MADE and c["t"] <= saved["upto"]:
-            if any(x[0] == c["t"] for x in saved["sig"]):
-                last = i
-            continue
-        if flags[i] and (last is None or i - last >= FIT_HOLD):
-            last = i
-            (saved["sig"] if c["t"] >= FIT_MADE else past).append([c["t"], c["c"], None])
-    saved["upto"] = max(saved["upto"], cs[-1]["t"])
-    for x in past + saved["sig"]:
-        i = at.get(x[0])
-        if x[2] is None and i is not None and i + FIT_HOLD < len(cs):
-            x[2] = cs[i + FIT_HOLD]["c"]
-    if cs[-1]["t"] >= FIT_MADE and saved != ent:
-        FIT[coin] = saved
-        write_text_safe(FIT_FILE, json.dumps(FIT))
-    row = lambda x: {"t": x[0] // 1000, "price": x[1], "end": x[2]}
-    got = {"now": last is not None and len(cs) - 1 - last < FIT_HOLD, "day": None if last is None else len(cs) - 1 - last,
-           "fits": bool(flags[-1]), "downtrend": _fit_down(cs), "past": [row(x) for x in past],
-           "new": [row(x) for x in saved["sig"]], "asof": cs[-1]["t"] // 1000}
-    _fit_memo[coin] = (cs[-1]["t"], got)
-    return got
-
-
-def _fit_down(cs):
-    e, below = cs[0]["c"], []
-    for x in cs:
-        e += (x["c"] - e) * 2 / 10
-        below.append(x["c"] < e)
-    return sum(below[-9:]) / 9 > 0.7
-
-
 # The owner's order: daily walls matter most, then weekly, then monthly.
 BRAIN_EXPIRIES = (("near", "daily", 3), ("week", "weekly", 2), ("month", "monthly", 1))
-_brain_wall_memo = {}   # symbol -> ((data date, day), {mode: walls})
+_brain_wall_memo = {}   # symbol -> ((data date, day, _opened_day), {mode: walls})
 
 
 def _option_day(now):
     """The day whose expiry still trades: after the New York close it's the next."""
-    y = now.year  # US summer time: second Sunday of March to first of November
-    mar, nov = dt.date(y, 3, 8), dt.date(y, 11, 1)
-    summer = (mar + dt.timedelta(days=6 - mar.weekday()) <= now.date()
-              < nov + dt.timedelta(days=6 - nov.weekday()))
-    ny = now - dt.timedelta(hours=4 if summer else 5)
+    ny = _new_york(now)
     return ny.date() + dt.timedelta(days=ny.hour * 60 + ny.minute >= 16 * 60 + 15)
 
 
-async def _brain_walls_of(chain, day):
-    tag, (old, got) = (chain["date"], day), _brain_wall_memo.get(chain["sym"], (None, None))
+async def _brain_walls_of(chain, day, opened):
+    tag, (old, got) = (chain["date"], day, opened), _brain_wall_memo.get(chain["sym"], (None, None))
     if old != tag:
         def work():
-            return {m: _wall_levels(chain, m, day) for m, _, _ in BRAIN_EXPIRIES}
+            return {m: _wall_levels(chain, m, day, opened) for m, _, _ in BRAIN_EXPIRIES}
         got = await asyncio.to_thread(work)
         _brain_wall_memo[chain["sym"]] = (tag, got)
     return got
 
 
-def _wall_score(px, w, rng, k=1.0):
-    """One expiry, -1..+1. Near the put wall is good for buying, near the call
-    wall is bad. A wall that price has broken fades out and never turns against
-    the direction. Max pain pulls a little. k converts QQQ levels to NDX."""
+def _wall_score(px, w, rng):
+    """One expiry: (walls -0.8..+0.8, max pain -0.2..+0.2). Near the put wall is good
+    for buying, near the call wall is bad. A wall that price has broken fades out and
+    never turns against the direction. Max pain pulls a little."""
     def near(d):  # d = how far price is on the unbroken side
         return max(0.0, 1 - d / rng if d >= 0 else 1 + 2 * d / rng)
-    put = near(px - w["put_wall"] * k) if w["put_wall"] else 0
-    call = near(w["call_wall"] * k - px) if w["call_wall"] else 0
-    return 0.8 * (put - call) + 0.2 * _clip((w["max_pain"] * k - px) / rng)
+    put = near(px - w["put_wall"]) if w["put_wall"] else 0
+    call = near(w["call_wall"] - px) if w["call_wall"] else 0
+    return 0.8 * (put - call), 0.2 * _clip((w["max_pain"] - px) / rng)
 
 
 async def _brain_options(coin, px, rng):
-    """Saved option data only, so this never spends download credits."""
+    """(reading, words about the walls, the part of the reading that is max pain, words
+    about it). Saved option data only, so this never spends download credits. NDX uses
+    its own options only: QQQ is loaded just when somebody opens it, and the number
+    must not depend on that."""
     res = await get_option_levels_cached(coin)
     if res.get("error"):
-        return None, "no recent option data (load 📌 Options)"
+        return None, "no recent option data (load 📌 Options)", None, None
     if not rng:
-        return None, "not enough daily candles yet"
-    chain, day = await load_chain(_opt_symbol(coin)), _option_day(_utc_now())
-    sets = [(await _brain_walls_of(chain, day), 1.0)]
-    if coin == "xyz:XYZ100":
-        qqq = await load_chain("QQQ")
-        if qqq and qqq["date"] == chain["date"] and chain["spot"] and qqq["spot"]:
-            sets.append((await _brain_walls_of(qqq, day), chain["spot"] / qqq["spot"]))
-    use = []  # (name, weight, score, walls to show)
-    for mode, name, weight in BRAIN_EXPIRIES:
-        got = [(w[mode], k) for w, k in sets if not w[mode].get("error")]
-        if got:
-            use.append((name, weight, sum(_wall_score(px, w, rng, k) for w, k in got) / len(got), got[0]))
+        return None, "not enough daily candles yet", None, None
+    chain, now = await load_chain(_opt_symbol(coin)), _utc_now()
+    levels = await _brain_walls_of(chain, _option_day(now), _opened_day(now))
+    use = [(name, weight, *_wall_score(px, levels[mode], rng), levels[mode])
+           for mode, name, weight in BRAIN_EXPIRIES if not levels[mode].get("error")]
     if not use:
-        return None, "no upcoming expiry in the option data"
-    total = sum(u[1] for u in use)
+        return None, "no upcoming expiry in the option data", None, None
     # x2: walls of all three expiries are rarely close together, so without it
     # most of the points could never be used
-    v = _clip(2 * sum(w * x for _, w, x, _ in use) / total)
+    k = 2 / sum(u[1] for u in use)
+    pain = k * sum(w * p for _, w, _, p, _ in use)
+    v = _clip(k * sum(w * x for _, w, x, _, _ in use) + pain)
 
-    def wall(p, k):
-        return f"{_px_text(p * k)} ({(p * k - px) / px * 100:+.1f}%)" if p else "none"
-    txt = " · ".join(f"{name} {round(2 * w * x / total * BRAIN_W['options']):+d}: put wall {wall(g['put_wall'], k)}, "
-                     f"call wall {wall(g['call_wall'], k)}" for name, w, x, (g, k) in use)
-    if len(sets) > 1:
-        txt += " · QQQ walls counted half"
-    flip = res.get("gamma_flip")
-    if flip and px < flip:
-        txt += f" · ⚠️ below the gamma flip {_px_text(flip)}: a fall can speed up"
-    return v, txt
+    def at(p):
+        return f"{_px_text(p)} ({(p - px) / px * 100:+.1f}%)" if p else "none"
+    return (v, " · ".join(f"{name} {round(k * w * x * BRAIN_W['options']):+d}: put wall {at(g['put_wall'])}, "
+                          f"call wall {at(g['call_wall'])}" for name, w, x, _, g in use),
+            pain, " · ".join(f"{name} {at(g['max_pain'])}" for name, _, _, _, g in use))
 
 
 # ---- chance of getting back to the owner's target ----
@@ -3210,8 +3246,12 @@ def _touch_chance(px, level, iv, days, tilt=0.0):
 # 4h signal (1990-2026) nor options (2026) moved it reliably, and the other tools
 # had no past data. So all start at 0 and are measured on the saved readings.
 BRAIN_LEARN_DAYS = 60
+# Standard errors before a tool counts. The rule is asked again every 6 hours about
+# 9 tools, so luck gets many tries: on 1,000 invented years of random readings a bar
+# of 2 believed a useless tool in 55% of the years, a bar of 3 in 2%.
+BRAIN_LEARN_Z = 3
 _BRAIN_COL = {"trend": 2, "options": 3, "walls": 4, "fills": 5, "whales": 6, "trend1h": 8,
-              "action5m": 13, "action1h": 14, "bounce": 19}
+              "action5m": 13, "bounce": 19}
 _brain_learned = {}   # tool -> {"days", "eff", "mean": {coin: its usual reading}}
 
 
@@ -3219,8 +3259,8 @@ def _brain_learn(history):
     """For each tool: how far price moved in the next 24 hours (in usual daily
     moves) when the reading was above or below its usual value. The markets move
     together and hours overlap, so one day counts as one case. An effect is used
-    only after BRAIN_LEARN_DAYS and when luck is unlikely (2 standard errors),
-    and then smaller than measured."""
+    only after BRAIN_LEARN_DAYS and when luck is unlikely (BRAIN_LEARN_Z), and then
+    smaller than measured."""
     hours = {}
     for coin in OPT_DAILY:
         h = {}
@@ -3246,15 +3286,20 @@ def _brain_learn(history):
             sxx += sum((p[0] - mv) ** 2 for p in pts)
             sxy += sum((p[0] - mv) * (p[1] - my) / sd for p in pts)
         eff, same = 0.0, 24 * used  # rows that count as one case
-        if len(days) >= BRAIN_LEARN_DAYS and sxx > 1e-9 and abs(sxy) / math.sqrt(sxx * same) >= 2:
+        if len(days) >= BRAIN_LEARN_DAYS and sxx > 1e-9 and abs(sxy) / math.sqrt(sxx * same) >= BRAIN_LEARN_Z:
             eff = sxy / (sxx + same / 0.15 ** 2)
         out[tool] = {"days": len(days), "eff": eff, "mean": means}
     return out
 
 
-def _brain_target(cs):
-    """(highest price of the 10 days before the drop, True) in a downtrend, else
-    (highest price of the last 10 days, False). None if unknown."""
+def _brain_target(coin, cs):
+    """(sell price of the open trade, True) while there is one: it stays the same until
+    it is reached, also after the downtrend. Else (highest price of the 10 days before
+    the drop, True) in a downtrend, or (highest price of the last 10 days, False).
+    None if unknown."""
+    trade = open_trade(coin)
+    if trade and trade["sell"]:
+        return trade["sell"], True
     state, i = _down_start(cs)
     if state is None:
         return None
@@ -3263,9 +3308,21 @@ def _brain_target(cs):
     return max(c["h"] for c in cs[:end + 1] if c["t"] >= since), state == "down"
 
 
+DROP_STEP = 0.025   # the owner adds every 2.5% lower
+
+
+def _drop_chance(iv, days=7, step=DROP_STEP):
+    """Chance that price touches `step` lower within `days`. With VIX in place of
+    option prices it said 29% and 29% happened on ES and NQ 4h candles, August
+    2024 to December 2026; in downtrends of 2018 to 2024 it said 39%, 48% happened."""
+    return math.erfc(-math.log(1 - step) / (iv * math.sqrt(days / 365)) / math.sqrt(2))
+
+
 async def _brain_odds(coin, px, target, readings):
-    """{target, drop, p14, p30, p90, low, rise, tools} or None when it can't be worked
-    out. rise and tools say how many points of p30 came from what."""
+    """{target, drop, add, enough, p14, p30, p90, low, rise, tools} or None when it can't
+    be worked out. drop: the target is the high before a drop. enough: chance to be there
+    before price is DROP_STEP lower than now. add is the chance of DROP_STEP lower within a week; rise and tools
+    say how many points of p30 came from what."""
     if coin not in OPT_DAILY or not target or (await get_option_levels_cached(coin)).get("error"):
         return None
     sym = _opt_symbol(coin)
@@ -3275,7 +3332,8 @@ async def _brain_odds(coin, px, target, readings):
     iv, (level, drop) = _brain_iv_memo[sym][1], target
     if not iv:
         return None
-    out = {"target": level, "drop": drop, "iv": round(iv, 4),
+    out = {"target": level, "drop": drop, "iv": round(iv, 4), "add": round(_drop_chance(iv), 3),
+           "enough": _enough(px, level, px * (1 - DROP_STEP)),
            "low": px * math.exp(-1.2816 * iv * math.sqrt(30 / 365))}  # touched 1 time in 5
     if level <= px * 1.003:
         return out
@@ -3299,8 +3357,39 @@ async def _brain_odds(coin, px, target, readings):
                   for k, t in tilt.items()]}
 
 
+# Quick, normal or slow: how long trades took from the start of a 4h downtrend
+# back to the old high, by the 2-week chance at the start (see PAST_TICKETS).
+def trade_speed(p14):
+    """From the rounded chance, so the word always fits the percentage shown."""
+    if p14 is None:
+        return None
+    pct = math.floor(p14 * 100 + 0.5)
+    return "quick" if pct > 50 else "slow" if pct < 25 else "normal"
+
+
+_trips = {}  # coin -> {t, px, drop, target, p14, speed, add, add_px}, from the 4h trend
+
+
+def _trip(px, odds):
+    p14 = odds.get("p14") if odds["drop"] else None
+    return {"t": int(time.time()), "px": px, "drop": odds["drop"], "target": odds["target"], "p14": p14,
+            "speed": trade_speed(p14), "add": odds["add"], "add_px": px * (1 - DROP_STEP)}
+
+
 def _pct(p):
-    return f"{max(5, min(95, round(p * 100)))}%"
+    n = math.floor(p * 100 + 0.5)
+    return "under 5%" if n < 5 else "over 95%" if n > 95 else f"{n}%"
+
+
+def _enough(px, high, low):
+    """Chance that price touches `high` before `low`: only the two distances count.
+    On 8,078 SPX and NDX days since 1999 that were at least 1% under the 10-day high
+    it said 46% and 49% happened (`low` 2.5% under the price); on the first buy of the
+    56 past trades 44% and 46%. None unless price is between the two."""
+    if not low < px < high:
+        return None
+    up, down = math.log(high / px), math.log(px / low)
+    return down / (up + down)
 
 
 async def _brain_book(session, coin):
@@ -3343,13 +3432,16 @@ def _brain_whales(coin):
 
 
 def _brain_pts(k, v):
-    """Points from the saved (2-decimal) value, so the history adds up exactly."""
-    return None if v is None else round(round(v, 2) * BRAIN_W[k])
+    """Points from the saved (2-decimal) value, so the history adds up exactly.
+    "No bounce to expect" is no reason against buying, so Bounce never takes points."""
+    if v is None:
+        return None
+    return round(round(max(0.0, v) if k == "bounce" else v, 2) * BRAIN_W[k])
 
 
 def _action_of(r):
-    """The price action reading of a saved row: 5m and 1h count the same."""
-    return None if len(r) < 15 or r[13] is None or r[14] is None else (r[13] + r[14]) / 2
+    """The price action reading of a saved row."""
+    return r[13] if len(r) > 13 else None
 
 
 async def compute_brain(session, coin):
@@ -3358,31 +3450,32 @@ async def compute_brain(session, coin):
     if not d1:  # unknown: guessing could fire an alert
         raise RuntimeError("no daily candles")
     rng = _day_range(coin, d1)
-    rest = {"options": await _brain_options(coin, px, rng), "walls": (walls, wtxt),
+    v, txt, *pain = await _brain_options(coin, px, rng)
+    rest = {"options": (v, txt), "walls": (walls, wtxt),
             "fills": _brain_fills(coin), "whales": _brain_whales(coin)}
     *act, act_saved = await _brain_action(session, coin)
     rest["action"] = tuple(act)
     rest["bounce"] = await _brain_bounce(session, coin)
-    trend, odds, level, depth = {}, {}, {}, None
+    trend, odds, level, count, depth = {}, {}, {}, {}, None
     for tf in BRAIN_TFS:
         try:
             trend[tf] = await _brain_trend(session, coin, px, d1, tf)
             cs = closed_only(await get_candles(session, coin, tf, live=False))
             level[tf] = _brain_level(coin, cs, d1, px)
+            count[tf] = None if _down_start(cs)[0] == "down" else _down_count(cs)
             if tf == "4h":  # a 4h setup, shown with either trend timeframe
                 depth = _brain_depth(coin, cs, d1, px)
             readings = {"trend1h" if tf == "1h" else "trend": trend[tf][0],
                         **{k: v for k, (v, _) in rest.items() if k != "action"},
-                        "action5m": act_saved[0], "action1h": act_saved[1]}
-            odds[tf] = await _brain_odds(coin, px, _brain_target(cs), readings)
+                        "action5m": act_saved[0]}
+            odds[tf] = await _brain_odds(coin, px, _brain_target(coin, cs), readings)
         except Exception as e:
             print("brain trend error", coin, tf, e)  # the other timeframe still works
-    try:
-        fit = _brain_fit(coin, d1)
-    except Exception as e:  # an extra: it must never stop the number or the alerts
-        print("brain fitted error", coin, type(e).__name__, e)
-        fit = None
-    return {"t": int(time.time()), "px": px, "trend": trend, "odds": odds, "level": level, "depth": depth, "fit": fit,
+    if odds.get("4h"):
+        _trips[coin] = _trip(px, odds["4h"])
+    else:
+        _trips.pop(coin, None)
+    return {"t": int(time.time()), "px": px, "trend": trend, "odds": odds, "level": level, "depth": depth, "count": count, "pain": pain,
             "rest": rest, "action": act_saved}
 
 
@@ -3403,11 +3496,22 @@ def _brain_view(coin, base, tf):
     parts = [{"k": k, "v": None if v is None else round(v, 2), "max": BRAIN_W[k],
               "pts": _brain_pts(k, v) or 0, "txt": txt}
              for k, (v, txt) in got.items()]
+    pain, pain_txt = base["pain"]
+    for p in parts:
+        if p["k"] == "options" and p["v"] is not None:  # one tool, shown as two lines
+            pts = round(round(pain, 2) * p["max"])
+            p["split"] = {"walls": p["pts"] - pts, "pain": pts, "v": round(pain, 2), "txt": pain_txt}
+    trade = open_trade(coin)
+    if trade:
+        trade["enough"] = trade["sell"] and _enough(base["px"], trade["sell"], trade["next"])
     score = sum(p["pts"] for p in parts)
     setup = (got["trend"][0] or 0) >= 0.6
     return {"coin": coin, "tf": tf, "t": base["t"], "px": base["px"], "score": score, "label": _brain_label(score, setup),
             "setup": setup, "parts": parts, "odds": base["odds"].get(tf),
-            "level": base["level"].get(tf), "depth": base["depth"], "fit": base["fit"], "action": base["action"]}
+            "level": base["level"].get(tf), "depth": base["depth"], "action": base["action"],
+            "trade": trade, "count": base["count"].get(tf),
+            # SPX and NDX side by side; brain_loop refreshes both every 5 minutes
+            "sessions": _session_latest(coin), "trips": {c: v for c, v in _trips.items() if v["t"] > time.time() - 900}}
 
 
 async def brain_now(session, coin, max_age=5, tf=BRAIN_TFS[0]):
@@ -3463,13 +3567,27 @@ def brain_alert_check(a, score):
 
 
 def format_brain_alert(a, r):
-    rows = "\n".join(f"{'price action' if p['k'] == 'action' else p['k']} "
-                     + ("no data" if p["v"] is None else f"{p['pts']:+d}" if p["max"] else "0 points")
-                     + f" · {esc(p['txt'])}" for p in r["parts"])
+    lines = []
+    for p in r["parts"]:
+        cut = p.get("split")
+        for name, pts, txt in ([("option walls", cut["walls"], p["txt"]), ("max pain", cut["pain"], cut["txt"])] if cut
+                               else [("price action" if p["k"] == "action" else p["k"], p["pts"], p["txt"])]):
+            lines.append(f"{name} " + ("no data" if p["v"] is None else f"{pts:+d}" if p["max"] else "0 points")
+                         + f" · {esc(txt)}")
+    rows = "\n".join(lines)
     o = r.get("odds")
     if o and "p30" in o:
         rows += (f"\nchance to get back to {_px_text(o['target'])}: {_pct(o['p14'])} within 2 weeks, {_pct(o['p30'])} within 30 days, "
                  f"{_pct(o['p90'])} within 90 days")
+    trip = r.get("trips", {}).get(a["coin"]) if r["tf"] == "4h" else None
+    if trip:
+        rows += (f"\n{trip['speed']} trade" if trip["speed"] else "") + (
+            f"\nchance of {DROP_STEP:.1%} lower ({_px_text(trip['add_px'])}) within a week: {_pct(trip['add'])}")
+    trade = r.get("trade")
+    if trade and trade["enough"]:
+        rows += (f"\nyour trade: {trade['n']} {'buy' if trade['n'] == 1 else 'buys'}, average {_px_text(trade['avg'])}, "
+                 f"next add {_px_text(trade['next'])}, sell {_px_text(trade['sell'])}"
+                 f"\nchance of the sell price before the next add: {_pct(trade['enough'])}")
     way = "rose to" if a["op"] == "up" else "fell to"
     return (f"🧠 <b>{esc(a['coin'].split(':')[-1])}</b> Brain ({r['tf']} trend) {way} <b>{r['score']:+d}</b> "
             f"({esc(r['label'])})\nyour number: {a['value']:+d} · price {_px_text(r['px'])}\n{rows}"
@@ -3487,14 +3605,19 @@ async def brain_alert_loop(app):
                         views[tf] = await brain_now(app["session"], coin, max_age=20, tf=tf)
                     except Exception as e:  # keep checking the other timeframe
                         print("brain alert error", coin, tf, type(e).__name__, e)
-                before = [a["armed"] for a in SETTINGS["brain_alerts"]]
+                before, fresh = [a["armed"] for a in SETTINGS["brain_alerts"]], False
                 for a in SETTINGS["brain_alerts"]:
                     r = views.get(_brain_tf(a.get("tf"))) if a["coin"] == coin else None
+                    if r and a.get("rules") != BRAIN_VERSION:
+                        # new rules moved the number, not the market: wait for the next time
+                        a["rules"], a["armed"] = BRAIN_VERSION, not _brain_alert_past(a, r["score"])
+                        _brain_hits.pop(a["id"], None)
+                        fresh = True
                     if r and brain_alert_check(a, r["score"]) and not muted():
                         queue_message(format_brain_alert(a, r))
                         journal_add(coin, f"🧠 Brain {r['tf']} {'≥' if a['op'] == 'up' else '≤'} {a['value']:+d}", r["px"],
                                     [f"{p['k']} {p['pts']:+d}" for p in r["parts"] if p["v"] is not None and p["max"]])
-                if before != [a["armed"] for a in SETTINGS["brain_alerts"]]:
+                if fresh or before != [a["armed"] for a in SETTINGS["brain_alerts"]]:
                     save_settings()
             except Exception as e:
                 print("brain alert error", coin, type(e).__name__, e)
@@ -3515,7 +3638,7 @@ async def api_brain_alerts(request):
         if len(rows) >= BRAIN_ALERTS_MAX:
             return web.json_response({"error": f"At most {BRAIN_ALERTS_MAX} Brain alerts."}, status=400)
         new = {"id": _new_id(), "coin": coin, "op": b["op"], "value": round(v), "armed": True,
-               "tf": _brain_tf(b.get("tf"))}
+               "tf": _brain_tf(b.get("tf")), "rules": BRAIN_VERSION}
         if not any((a["coin"], a["op"], a["value"], _brain_tf(a.get("tf"))) ==
                    (coin, new["op"], new["value"], new["tf"]) for a in rows):
             try:  # already there: wait for the next time it gets there
@@ -3635,16 +3758,18 @@ async def api_brain_points(request):
 
 def _brain_rows(coin, tf):
     """Saved readings as (time, score, price, points per tool, chance, target,
-    raw readings: one per tool, price action 5m and 1h apart, bounce last, price action counts) with the trend of `tf`. The 1h trend exists only since that choice did."""
+    raw readings: one per tool, then the max pain part of the options, 5m turns) with the trend of `tf`. The 1h trend exists only since that choice did."""
     out = []
     for r in BRAIN.get(coin, []):
         if tf == "1h" and (len(r) < 9 or r[8] is None):
             continue
         five = [r[8] if tf == "1h" else r[2], *r[3:7]]
         pts = [_brain_pts(k, v) for k, v in zip(BRAIN_W, [*five, _action_of(r), _bounce_of(r)])]
-        act = r[13:19] if len(r) > 18 else [None] * 6
+        pain = r[20] if len(r) > 20 else None
+        walls = None if pain is None or r[3] is None else round(r[3] - pain, 2)
         odds = (r[11:13] if tf == "1h" else r[9:11]) if len(r) > 12 else (None, None)
-        out.append((r[0], sum(p or 0 for p in pts), r[7], pts, *odds, [*five, *act[:2], _bounce_of(r)], act[2:]))
+        out.append((r[0], sum(p or 0 for p in pts), r[7], pts, *odds,
+                    [*five, _action_of(r), _bounce_of(r), pain, walls], r[15:17] if len(r) > 18 else [None] * 2))
     return out
 
 
@@ -3717,7 +3842,7 @@ async def api_brain_history(request):
     """[[time, score], ...] of the saved readings, for the strip on the chart.
     With ?days=N that period in full, at most ~1,500 rows: [time, score, price,
     [points per tool or null], chance, target, % after 4 hours, % after 1 day,
-    [ups 5m, downs 5m, ups 1h, downs 1h], bounce -1..1]; and marks: [time, kind,
+    [ups 5m, downs 5m], bounce -1..1, max pain's share of the option points]; and marks: [time, kind,
     price, time of the first reading from then on or null] with kind down, setup or
     zone. marks_ok is false when the 4h candles behind down and setup didn't load."""
     rows = await asyncio.to_thread(_brain_rows, request.query.get("coin", ""), _brain_tf(request.query.get("tf")))
@@ -3742,11 +3867,13 @@ async def api_brain_history(request):
 
     def pct(v):
         return None if v is None else round(v, 2)
-    return web.json_response({"since": times[0] if rows else None, "marks": at, "marks_ok": m4 is not None, "rows": [
-        [*rows[i][:6], pct(_move_after(times, rows, i, 4)), pct(_move_after(times, rows, i, 24)), rows[i][7], rows[i][6][7]] for i in use]})
+    return web.json_response({"since": times[0] if rows else None, "rules_at": SETTINGS.get("brain_rules_at"), "marks": at, "marks_ok": m4 is not None, "rows": [
+        [*rows[i][:6], pct(_move_after(times, rows, i, 4)), pct(_move_after(times, rows, i, 24)), rows[i][7], rows[i][6][6],
+         None if rows[i][6][7] is None else round(rows[i][6][7] * BRAIN_W["options"])] for i in use]})
 
 
 BRAIN_LOG_DIR = STATE_DIR / "brain_log"   # one file per market and day: the reasons in words
+BRAIN_LOG_KEEP = 5 * 365  # days; the page shows one year, later tests need more
 
 
 def _brain_log_file(coin, t):
@@ -3755,7 +3882,7 @@ def _brain_log_file(coin, t):
 
 
 def _brain_log_write(coin, t, entry):
-    """Append one reading. Finished days are compressed, and dropped after a year."""
+    """Append one reading. Finished days are compressed, and dropped after BRAIN_LOG_KEEP."""
     BRAIN_LOG_DIR.mkdir(parents=True, exist_ok=True)
     f = _brain_log_file(coin, t)
     fresh = not f.exists()
@@ -3764,7 +3891,7 @@ def _brain_log_write(coin, t, entry):
     if not fresh:
         return
     today, oldest = f.name[-16:-6], (dt.date.fromisoformat(f.name[-16:-6])
-                                     - dt.timedelta(days=BRAIN_KEEP_DAYS)).isoformat()
+                                     - dt.timedelta(days=BRAIN_LOG_KEEP)).isoformat()
     for old in BRAIN_LOG_DIR.glob("*.jsonl"):
         if old.name[-16:-6] < today:
             tmp = old.with_name(old.name + ".tmp")
@@ -3806,6 +3933,10 @@ async def api_brain_moment(request):
            "parts": [{"k": k, "pts": p, "max": BRAIN_W[k], "txt": why.get(k)} for k, p in zip(BRAIN_W, pts)],
            "after": [[h, _move_after(times, rows, i, h), times[i] + h * 3600 > times[-1]] for h in (1, 4, 24, 72, 168)],
            "best": max(week) if week else None, "worst": min(week) if week else None}
+    pain = rows[i][6][7]
+    if pain is not None and pts[1] is not None:
+        cut = round(pain * BRAIN_W["options"])
+        out["parts"][1]["split"] = {"walls": pts[1] - cut, "pain": cut, "txt": why.get("pain")}
     if p30 is not None:
         hit = next((r[0] for r in rows[i + 1:] if r[2] >= target and r[0] <= t + 30 * 86400), None)
         out["odds"] = {"p30": p30, "target": target, "hit_days": None if hit is None else (hit - t) / 86400,
@@ -3834,12 +3965,14 @@ def _brain_scorecard(rows, hours):
     up = sum(m > 0 for _, m in use) / len(use)
     out |= {"up": up, "avg": statistics.fmean(m for _, m in use)}
     block = max(24, hours) * 3600
-    tools = [k for k in BRAIN_W if k not in ("action", "bounce")] + ["action5m", "action1h", "bounce"]
+    tools = [*(k if k != "action" else "action5m" for k in BRAIN_W), "pain", "optwalls"]
     for n, k in enumerate(("brain", *tools)):
         # the Brain's own words start at 15 points; a tool's at a fifth of its scale
         limit = 15 if k == "brain" else 0.2
         sides = {}
         for side, sign in (("buy", 1), ("sell", -1)):
+            if k == "bounce" and side == "sell":
+                continue  # it never speaks against buying
             got = [(r[0], m) for r, m in use
                    if (v := r[1] if k == "brain" else r[6][n - 1]) is not None and v * sign >= limit]
             if not got:
@@ -3856,8 +3989,9 @@ def _brain_scorecard(rows, hours):
 
 
 async def api_brain_score(request):
-    """?coin&tf&h=4|24|168: which tools were right, over all saved readings."""
+    """?coin&tf&h=4|24|168: which tools were right, over the readings made with the present rules."""
     rows = await asyncio.to_thread(_brain_rows, request.query.get("coin", ""), _brain_tf(request.query.get("tf")))
+    rows = [r for r in rows if r[0] >= SETTINGS.get("brain_rules_at", 0)]
     h = {"4": 4, "168": 168}.get(request.query.get("h"), 24)
     out = await asyncio.to_thread(_brain_scorecard, rows, h)
     times = [r[0] for r in rows]
@@ -3894,11 +4028,15 @@ async def brain_loop(app):
     """Save a reading every 5 minutes, page open or not: SPX, NDX and any
     market with a Brain alert."""
     learned_at, first = 0, True
+    if SETTINGS.get("brain_rules") != BRAIN_VERSION:
+        SETTINGS.update(brain_rules=BRAIN_VERSION, brain_rules_at=int(time.time()))
+        save_settings()
     while True:
         if time.time() - learned_at > 6 * 3600:
             learned_at = time.time()
             try:
-                _brain_learned.update(await asyncio.to_thread(_brain_learn, dict(BRAIN)))
+                _brain_learned.update(await asyncio.to_thread(_brain_learn, {
+                    c: [r for r in rows if r[0] >= SETTINGS["brain_rules_at"]] for c, rows in list(BRAIN.items())}))
             except Exception as e:
                 print("brain learn error", type(e).__name__, e)
         await asyncio.sleep(60 if first else 0)
@@ -3920,12 +4058,15 @@ async def brain_loop(app):
             rows = list(BRAIN.get(coin, []))  # a copy: _brain_learn may be reading
             rows.append([r["t"], r["score"], *[p["v"] for p in r["parts"] if p["k"] not in ("action", "bounce")], round(r["px"], 6),
                          r1 and r1["parts"][0]["v"], *_saved_odds(r), *_saved_odds(r1), *r["action"],
-                         next(p["v"] for p in r["parts"] if p["k"] == "bounce")])
+                         next(p["v"] for p in r["parts"] if p["k"] == "bounce"),
+                         next((p["split"]["v"] for p in r["parts"] if p.get("split")), None)])
             BRAIN[coin] = _brain_thin(rows, time.time())
             try:
                 await asyncio.to_thread(_brain_log_write, coin, r["t"], {
-                    "why": {p["k"]: p["txt"] for p in r["parts"][1:]},
-                    "trend": {"4h": r["parts"][0]["txt"], "1h": r1 and r1["parts"][0]["txt"]}})
+                    "why": {p["k"]: p["txt"] for p in r["parts"][1:]}
+                    | {"pain": p["split"]["txt"] for p in r["parts"] if p.get("split")},
+                    "trend": {"4h": r["parts"][0]["txt"], "1h": r1 and r1["parts"][0]["txt"]},
+                    "rules": BRAIN_RULES, "points": list(BRAIN_W.values()), "row": rows[-1]})
             except Exception as e:
                 print("brain log error", coin, type(e).__name__, e)
         try:
@@ -3934,6 +4075,753 @@ async def brain_loop(app):
         except Exception as e:
             print("brain_loop error", type(e).__name__, e)
         await asyncio.sleep(BRAIN_EVERY)
+
+
+# ---------- 🎫 Downtrend tickets: one record per trade of the owner's plan ----------
+# At the start of a 4h downtrend on SPX and NDX the Brain's reading is written down and
+# never changed. One trade per market at a time, like the past ones: a downtrend that
+# starts while the last ticket is open is a chance to add, so it is noted in that ticket. The result is filled in as it happens: days back to the old
+# high, buys with an add every DROP_STEP lower, lowest price. A ticket is
+#   {id, coin, start, price, target, p14, add, buys, low, add_at, end, upto, past, hl, read, more}
+# start = close of the 4h candle that started it, price = that close, target = highest
+# price of the 10 days before, p14 = chance to be back within 2 weeks, add = chance of
+# DROP_STEP lower within a week, buys = with the first one, add_at/end = time of the
+# first add and of the return, upto = last candle counted, hl = prices are Hyperliquid's,
+# read = {t, px, score, label, parts: [[tool, reading, points, words]], split: walls and
+# max pain apart, points, rules}, more = [[start, price, Brain number or None], ...] of the
+# later downtrends in it.
+# p14, add and read are None when the app wasn't running at the start.
+TICKETS_FILE = STATE_DIR / "tickets.json"
+TICKET_EVERY = 300
+TICKET_LATE = 4 * 3600   # later than this, the tools no longer show the start
+# Real past downtrends, one open trade per market at a time: index prices from
+# 1-minute files (2018 to August 2024), then ES and NQ futures. Chances from VIX and
+# VXN of the day before. The last two were open, so they continue on Hyperliquid prices.
+# (market, start, price, target, p14, add, buys, low, days to the first add, days to the target)
+PAST_TICKETS = (
+    ('S', 1517774400, 2742.25, 2878.25, 0.089, 0.198, 4, 2529.0, 0.83, 203.0),
+    ('N', 1517875200, 6311.25, 7046.85, 0.002, 0.313, 1, 6164.25, None, 31.5),
+    ('N', 1524830400, 6654.73, 6866.35, 0.382, 0.306, 1, 6537.98, None, 12.17),
+    ('N', 1530057600, 7096.48, 7357.25, 0.347, 0.342, 1, 6956.0, None, 15.5),
+    ('N', 1533196800, 7221.23, 7529.0, 0.199, 0.26, 1, 7214.0, None, 25.0),
+    ('S', 1536552000, 2881.25, 2912.25, 0.672, 0.134, 1, 2867.25, None, 4.0),
+    ('N', 1536595200, 7454.98, 7693.23, 0.366, 0.292, 1, 7394.0, None, 20.17),
+    ('S', 1539100800, 2885.88, 2944.38, 0.445, 0.155, 9, 2314.77, 1.0, 201.83),
+    ('N', 1539100800, 7394.5, 7728.25, 0.255, 0.348, 10, 5801.96, 0.83, 195.5),
+    ('N', 1565064000, 7415.16, 8016.57, 0.102, 0.45, 1, 7349.96, None, 80.33),
+    ('S', 1565078400, 2858.37, 3025.77, 0.155, 0.364, 1, 2810.47, None, 80.17),
+    ('S', 1580385600, 3258.65, 3337.55, 0.381, 0.174, 1, 3213.95, None, 6.17),
+    ('S', 1582675200, 3150.55, 3396.86, 0.064, 0.373, 15, 2184.24, 1.0, 175.0),
+    ('N', 1582689600, 8795.32, 9751.57, 0.054, 0.502, 12, 6635.8, 1.33, 100.33),
+    ('N', 1599638400, 11238.79, 12465.0, 0.14, 0.611, 3, 10678.92, 2.33, 83.33),
+    ('S', 1599638400, 3363.34, 3587.65, 0.204, 0.478, 2, 3209.14, 12.0, 61.0),
+    ('N', 1610985600, 12818.59, 13127.09, 0.638, 0.475, 1, 12818.51, None, 1.83),
+    ('N', 1614038400, 13331.17, 13904.9, 0.381, 0.452, 4, 12213.37, 0.33, 49.5),
+    ('S', 1614124800, 3874.8, 3963.6, 0.556, 0.342, 2, 3722.73, 8.67, 19.67),
+    ('S', 1616702400, 3914.94, 3988.1, 0.597, 0.293, 1, 3911.93, None, 5.83),
+    ('N', 1620187200, 13579.44, 14076.2, 0.422, 0.417, 2, 12922.02, 5.83, 40.5),
+    ('S', 1631520000, 4484.23, 4550.8, 0.672, 0.287, 2, 4270.43, 7.0, 38.33),
+    ('N', 1631664000, 15403.24, 15707.09, 0.608, 0.335, 3, 14380.82, 5.5, 41.5),
+    ('N', 1638158400, 16198.69, 16768.8, 0.483, 0.464, 18, 10431.57, 3.33, 750.17),
+    ('S', 1638259200, 4613.64, 4743.75, 0.461, 0.331, 2, 4493.93, 3.33, 16.0),
+    ('S', 1640030400, 4583.55, 4751.74, 0.309, 0.301, 1, 4575.63, None, 6.67),
+    ('S', 1641902400, 4691.6, 4817.0, 0.411, 0.25, 12, 3489.69, 7.17, 738.17),
+    ('N', 1704672000, 16288.91, 16943.01, 0.192, 0.224, 1, 16218.75, None, 10.5),
+    ('N', 1708473600, 17495.02, 18043.32, 0.347, 0.262, 1, 17313.76, None, 2.5),
+    ('N', 1712289600, 17941.37, 18391.88, 0.481, 0.296, 3, 16969.61, 12.5, 40.33),
+    ('N', 1717502400, 18536.79, 18911.36, 0.506, 0.217, 1, 18521.53, None, 1.0),
+    ('N', 1721390400, 19637.42, 20757.35, 0.135, 0.327, 6, 17234.8, 5.17, 110.17),
+    ('S', 1721793600, 5515.81, 5669.82, 0.262, 0.13, 4, 5089.61, 9.17, 55.33),
+    ('N', 1725868800, 18620.25, 19644.5, 0.229, 0.416, 1, 18497.25, None, 9.5),
+    ('S', 1725868800, 5454.0, 5666.25, 0.298, 0.319, 1, 5412.0, None, 8.33),
+    ('N', 1730808000, 20154.75, 20788.5, 0.458, 0.383, 1, 20107.5, None, 1.17),
+    ('N', 1732204800, 20708.5, 21268.5, 0.467, 0.318, 1, 20675.25, None, 12.33),
+    ('S', 1734451200, 6050.5, 6105.5, 0.718, 0.129, 2, 5800.75, 1.33, 9.17),
+    ('S', 1735819200, 5989.25, 6107.5, 0.499, 0.199, 2, 5809.0, 10.67, 20.0),
+    ('N', 1735819200, 21467.75, 22098.0, 0.409, 0.295, 2, 20696.25, 8.17, 42.5),
+    ('N', 1740628800, 21161.75, 22319.75, 0.164, 0.342, 10, 16460.0, 0.83, 117.17),
+    ('S', 1740643200, 5994.25, 6166.5, 0.369, 0.243, 9, 4832.0, 4.67, 119.0),
+    ('S', 1762732800, 6785.25, 6918.5, 0.54, 0.242, 2, 6525.0, 8.67, 32.0),
+    ('N', 1762747200, 25461.0, 26274.0, 0.464, 0.396, 3, 23904.5, 4.33, 79.17),
+    ('S', 1765987200, 6810.0, 6928.75, 0.531, 0.176, 1, 6741.25, None, 5.17),
+    ('S', 1767585600, 6907.5, 6994.0, 0.613, 0.124, 1, 6906.0, None, 2.5),
+    ('S', 1769011200, 6904.75, 7036.25, 0.571, 0.267, 1, 6837.25, None, 6.67),
+    ('N', 1770292800, 25028.25, 26349.0, 0.255, 0.423, 4, 22961.5, 0.5, 69.33),
+    ('S', 1770321600, 6834.5, 7043.0, 0.329, 0.231, 3, 6353.25, 31.17, 69.0),
+    ('S', 1781049600, 7378.75, 7632.25, 0.279, 0.238, 1, 7232.25, None, 5.67),
+    ('N', 1781121600, 28527.25, 30807.75, 0.135, 0.484, 1, 28265.75, None, 4.83),
+    ('N', 1782705600, 29594.25, 30968.0, 0.394, 0.499, 4, 27201.5, 18.17, 85.5),
+    ('S', 1784822400, 7438.25, 7632.0, 0.353, 0.18, 1, 7324.0, None, 11.17),
+    ('S', 1789358400, 7622.25, 7764.5, 0.486, 0.159, 1, 7575.0, None, 7.33),
+    ('N', 1792065600, 29617.0, 31366.0, 0.138, 0.359, 7, 24926.0, 7.33, None),
+    ('S', 1792483200, 7690.0, 7836.6, 0.526, 0.226, 5, 6856.8, 14.83, None),
+)
+
+
+def _tickets_seed():
+    out = []
+    for m, start, price, target, p14, add, buys, low, add_d, days in PAST_TICKETS:
+        coin = {"S": "xyz:SP500", "N": "xyz:XYZ100"}[m]
+        out.append({"id": f"{coin}-{start}", "coin": coin, "start": start, "price": price, "target": target, "p14": p14,
+                    "add": add, "buys": buys, "low": low, "add_at": None if add_d is None else start + round(add_d * 86400),
+                    "end": None if days is None else start + round(days * 86400), "upto": start, "past": True,
+                    "hl": days is None, "read": None, "more": []})
+    return {"since": int(time.time()), "list": out}
+
+
+def _tickets_join(d):
+    """An older version wrote a ticket for every downtrend: put those that started
+    inside an open one into it."""
+    out, last = [], {}
+    for k in sorted(d["list"], key=lambda k: k["start"]):
+        k.setdefault("more", [])
+        up = last.get(k["coin"])
+        if up and not k["past"] and (not up["end"] or k["start"] < up["end"]):
+            up["more"].append([k["start"], k["price"], k["read"] and k["read"]["score"]])
+        else:
+            out.append(k)
+            last[k["coin"]] = k
+    return {**d, "list": out}
+
+
+TICKETS = _tickets_join(read_state(TICKETS_FILE, dict, None) or _tickets_seed())
+
+
+def open_ticket(coin):
+    return next((k for k in TICKETS["list"] if k["coin"] == coin and not k["end"]), None)
+
+
+def _ticket_follow(k, cs):
+    """Count finished 4h candles that weren't counted yet. True when it changed."""
+    was = k["upto"]
+    for c in cs:
+        end = c["t"] // 1000 + _TF_SEC["4h"]
+        if k["end"] or end <= k["upto"]:
+            continue
+        k["upto"], k["low"] = end, min(k["low"], c["l"])
+        # Both in one candle: nobody knows which came first, so the add counts.
+        while k["low"] <= k["price"] * (1 - DROP_STEP) ** k["buys"]:
+            k["buys"] += 1
+            k["add_at"] = k["add_at"] or end
+        if c["h"] >= k["target"]:
+            k["end"] = end
+    return k["upto"] != was
+
+
+def _ticket_starts(cs, seen):
+    """[(start, price, target)] of the downtrends that began after seen = [last candle
+    looked at, was it down there]. Each candle is judged only once: the average
+    depends a little on where the 60 loaded days begin, so looked at again weeks
+    later an old start can move by some candles and would be counted twice."""
+    down, out, was = _down_flags(cs), [], seen[1]
+    for i in range(101, len(cs)):
+        end = cs[i]["t"] // 1000 + _TF_SEC["4h"]
+        if end <= seen[0]:
+            continue
+        before, was = down[i - 1] if was is None else was, down[i]
+        if down[i] and not before:
+            target = max(c["h"] for c in cs[:i + 1] if c["t"] >= cs[i]["t"] - 10 * 86400_000)
+            if target > cs[i]["c"] * 1.003:  # else price is already there
+                out.append((end, cs[i]["c"], target))
+    if cs and cs[-1]["t"] // 1000 + _TF_SEC["4h"] > seen[0] and len(cs) > 101:
+        seen[:] = [cs[-1]["t"] // 1000 + _TF_SEC["4h"], was]
+    return out
+
+
+async def ticket_check(session, coin, now=None):
+    """Follow the open tickets of one market and write new ones. True when changed."""
+    now = now or time.time()
+    cs = closed_only(await get_candles(session, coin, "4h", live=False, background=True))
+    if not cs:
+        return False
+    changed = False
+    for k in TICKETS["list"]:
+        if k["coin"] == coin and not k["end"]:
+            changed |= _ticket_follow(k, cs)
+    have = {(k["coin"], t) for k in TICKETS["list"] for t in (k["start"], *(m[0] for m in k["more"]))}
+    seen = TICKETS.setdefault("seen", {}).setdefault(coin, [TICKETS["since"] - TICKET_LATE, None])
+    before = list(seen)
+    starts = _ticket_starts(cs, seen)
+    changed |= seen != before
+    for start, price, target in starts:
+        if (coin, start) in have:
+            continue
+        inside = next((k for k in TICKETS["list"] if k["coin"] == coin and k["start"] < start
+                       and (not k["end"] or start < k["end"])), None)
+        r = o = None
+        if now - start <= TICKET_LATE:
+            try:
+                r = await brain_now(session, coin, max_age=20)
+            except Exception as e:
+                print("ticket reading error", coin, type(e).__name__, e)
+            if inside and not r and now - start < TICKET_LATE - 2 * TICKET_EVERY:
+                seen[:] = [start - _TF_SEC["4h"], False]
+                break
+        if inside:
+            inside["more"].append([start, price, r and r["score"]])
+            changed = True
+            continue
+        if r:
+            o = r["odds"]
+        if now - start <= TICKET_LATE:
+            if not o and now - start < TICKET_LATE - 2 * TICKET_EVERY:
+                seen[:] = [start - _TF_SEC["4h"], False]  # option data may still come: again in 5 minutes
+                break
+        k = {"id": f"{coin}-{start}", "coin": coin, "start": start, "price": price, "target": target,
+             "p14": round(_touch_chance(price, target, o["iv"], 14), 3) if o else None, "add": o["add"] if o else None,
+             "buys": 1, "low": price, "add_at": None, "end": None, "upto": start, "past": False, "hl": True, "more": [],
+             "read": r and {"t": r["t"], "px": r["px"], "score": r["score"], "label": r["label"],
+                            "parts": [[p["k"], p["v"], p["pts"], p["txt"]] for p in r["parts"]],
+                            "split": next((p["split"] for p in r["parts"] if p.get("split")), None),
+                            "points": dict(BRAIN_W), "rules": BRAIN_RULES}}
+        _ticket_follow(k, cs)
+        TICKETS["list"].append(k)
+        changed = True
+    return changed
+
+
+async def ticket_loop(app):
+    await asyncio.sleep(90)  # the option data and the first Brain reading come first
+    save = not TICKETS_FILE.exists()
+    while True:
+        for coin in BOUNCE_COINS:
+            try:
+                save |= await ticket_check(app["session"], coin)
+            except Exception as e:
+                print("ticket error", coin, type(e).__name__, e)
+        if save:
+            try:
+                text = json.dumps(TICKETS, separators=(",", ":"))
+                await asyncio.to_thread(write_text_safe, TICKETS_FILE, text)
+                save = False
+            except Exception as e:
+                print("ticket save error", type(e).__name__, e)
+        await asyncio.sleep(TICKET_EVERY)
+
+
+def _ticket_table(rows, now):
+    """Per speed: trades, how many are back, typical days, how many took over 60
+    days (of those that started longer ago); then what the two chances said and what happened."""
+    out = {"speeds": {}, "said": {}}
+    for s in ("quick", "normal", "slow"):
+        g = [k for k in rows if trade_speed(k["p14"]) == s]
+        days = sorted((k["end"] or now) - k["start"] if k["end"] else math.inf for k in g)
+        mid = (days[(len(days) - 1) // 2] + days[len(days) // 2]) / 2 if days else math.inf
+        known = [k for k in g if now - k["start"] > 60 * 86400]
+        long = sum(not k["end"] or k["end"] - k["start"] > 60 * 86400 for k in known)
+        out["speeds"][s] = {"n": len(g), "back": sum(bool(k["end"]) for k in g), "days": None if mid == math.inf else mid / 86400,
+                            "known": len(known), "long": long}
+    for name, said, at, limit in (("old", "p14", "end", 14 * 86400), ("add", "add", "add_at", 7 * 86400)):
+        # only once the time is over, or the quick successes would count first
+        g = [k for k in rows if k[said] is not None and now - k["start"] > limit]
+        out["said"][name] = {"n": len(g), "said": statistics.fmean(k[said] for k in g) if g else None,
+                             "was": sum(bool(k[at]) and k[at] - k["start"] <= limit for k in g) / len(g) if g else None}
+    g = [k for k in rows if k["end"] or k["buys"] > 1]  # decided: sold, or a second buy came
+    said = [_enough(k["price"], k["target"], k["price"] * (1 - DROP_STEP)) for k in g]
+    out["said"]["one"] = {"n": len(g), "said": statistics.fmean(said) if g else None,
+                          "was": sum(k["buys"] == 1 for k in g) / len(g) if g else None}
+    return out
+
+
+async def api_tickets(request):
+    """All tickets, newest first, with the table for the past ones and the new ones."""
+    now, rows = time.time(), sorted(TICKETS["list"], key=lambda k: -k["start"])
+    return web.json_response({
+        "since": TICKETS["since"], "past": _ticket_table([k for k in rows if k["past"]], now),
+        "new": _ticket_table([k for k in rows if not k["past"]], now),
+        "rows": [{**k, "speed": trade_speed(k["p14"]),
+                  "one": _enough(k["price"], k["target"], k["price"] * (1 - DROP_STEP))} for k in rows]})
+
+
+# ---------- 🕒 Sessions: who moved the market, and with or against the trend ----------
+# Every weekday is cut into three parts that don't overlap, so each move belongs to one
+# session: it counts from its open until the next one opens (UTC, the same opening
+# hours as the session ranges on the chart; Asia is Sydney and Tokyo together).
+# sessions.json keeps every finished one of SPX and NDX for good:
+#   {coin: [[start, session, open, high, low, close, 4h trend at the start (1 up, -1 down,
+#            0 none), resistance, support], ...]}
+# resistance/support = highest/lowest price of the three sessions before, weekend included.
+# Everything else is worked out from that, so other rules can be tried on it later.
+# It gives no points: session and hour rules failed as buy signals on past prices.
+SESSIONS_FILE = STATE_DIR / "sessions.json"
+SESSION_PARTS = (("asia", 22, 9), ("london", 7, 6), ("ny", 13, 9))  # opens at, hours
+SESSION_EVERY = 300
+SESSION_QUIET = 0.1      # % from open to close; less than that supports nobody
+# the same table on 2018 to May 2026: index prices, from August 2024 on futures; quiet
+# weekends filled in for the 4h trend. Made with _session_build and _session_table.
+SESSIONS_PAST = {
+    "xyz:SP500": {
+        "asia": {"n": 2106, "best": [4.208, 1583791200], "days": 1977, "rise": 491, "drop": 449, "bear": [422, 136, 209], "bull": [1053, 361, 304], "up": [559, 330], "down": [412, 220], "next": [1957, 1069], "nextUp": [310, 153], "nextDown": [208, 115]},
+        "london": {"n": 2125, "best": [5.953, 1584946800], "days": 1976, "rise": 492, "drop": 476, "bear": [414, 162, 183], "bull": [1072, 410, 288], "up": [601, 315], "down": [417, 206], "next": [1973, 1079], "nextUp": [294, 162], "nextDown": [188, 104]},
+        "ny": {"n": 2015, "best": [11.103, 1744203600], "days": 1976, "rise": 799, "drop": 708, "bear": [413, 187, 205], "bull": [1023, 453, 390], "up": [980, 552], "down": [767, 371], "next": [1932, 1065], "nextUp": [523, 298], "nextDown": [363, 200]},
+    },
+    "xyz:XYZ100": {
+        "asia": {"n": 2105, "best": [4.62, 1583791200], "days": 1972, "rise": 490, "drop": 429, "bear": [448, 153, 213], "bull": [1003, 399, 322], "up": [582, 336], "down": [399, 219], "next": [1951, 1071], "nextUp": [321, 157], "nextDown": [205, 118]},
+        "london": {"n": 2124, "best": [5.715, 1584946800], "days": 1971, "rise": 477, "drop": 489, "bear": [449, 179, 192], "bull": [1012, 408, 322], "up": [562, 288], "down": [396, 194], "next": [1967, 1081], "nextUp": [271, 148], "nextDown": [182, 109]},
+        "ny": {"n": 2009, "best": [12.992, 1744203600], "days": 1971, "rise": 821, "drop": 729, "bear": [446, 190, 236], "bull": [967, 457, 402], "up": [969, 556], "down": [756, 386], "next": [1928, 1066], "nextUp": [536, 289], "nextDown": [372, 212]},
+    },
+}
+SESSIONS_SAVED = read_state(SESSIONS_FILE, dict, {})
+_session_live = {}       # coin -> the running one, same shape
+
+
+def _session_parts(first, last):
+    """[(start, end, name)] of the weekday sessions that touch first..last."""
+    out, day = [], int(first // 86400) - 1
+    while day * 86400 <= last:
+        if (day + 3) % 7 < 5:  # 1 Jan 1970 was a Thursday; Monday = 0
+            for name, h, n in SESSION_PARTS:
+                start = (day * 24 + h - (24 if name == "asia" else 0)) * 3600
+                if start <= last and start + n * 3600 > first:
+                    out.append((start, start + n * 3600, name))
+        day += 1
+    return out
+
+
+def _session_build(h1, h4):
+    """The sessions in 1h candles as saved rows; the last one may still be running."""
+    if not h1:
+        return []
+    ts = [c["t"] // 1000 for c in h1]
+    down = _down_flags(h4)
+    up = _down_flags([{"c": -c["c"]} for c in h4])  # mirrored prices: up is down
+    ends = [c["t"] // 1000 + _TF_SEC["4h"] for c in h4]
+    parts, out = _session_parts(ts[0], ts[-1]), []
+    for k, (start, end, name) in enumerate(parts):
+        a, b = bisect.bisect_left(ts, start), bisect.bisect_left(ts, end)
+        if k < 3 or b - a < (1 if end > ts[-1] else (end - start) / 7200):
+            continue  # nothing before it to compare with, or too many hours missing
+        i = bisect.bisect_right(ends, start) - 1
+        if i < 100:
+            continue
+        before = h1[bisect.bisect_left(ts, parts[k - 3][0]):a]
+        if not before:
+            continue
+        cs = h1[a:b]
+        out.append([start, name, cs[0]["o"], max(c["h"] for c in cs), min(c["l"] for c in cs), cs[-1]["c"],
+                    1 if up[i] else -1 if down[i] else 0, max(c["h"] for c in before), min(c["l"] for c in before)])
+    return out
+
+
+def _session_end(r):
+    return r[0] + next(n for name, _, n in SESSION_PARTS if name == r[1]) * 3600
+
+
+def _session_view(rows, now):
+    """Saved rows with the answers: side = with or against the 4h trend, up/down =
+    resistance/support broken and held at the close, or failed; rise/drop = biggest of
+    its day (None until the day is complete); later = % move until the close three sessions later (about a day)."""
+    out = []
+    for i, (start, name, o, h, l, c, trend, res, sup) in enumerate(rows):
+        end, mv = _session_end(rows[i]), (c / o - 1) * 100
+        after = rows[i + 3] if i + 3 < len(rows) and rows[i + 3][1] == name and _session_end(rows[i + 3]) <= now else None
+        out.append({"t": start, "end": end, "k": name, "o": o, "h": h, "l": l, "c": c, "trend": trend, "res": res, "sup": sup,
+                    "mv": round(mv, 3), "live": end > now, "rise": None, "drop": None,
+                    "side": None if not trend else "quiet" if abs(mv) < SESSION_QUIET else "with" if mv * trend > 0 else "against",
+                    "up": None if h <= res else "held" if c > res else "failed",
+                    "down": None if l >= sup else "held" if c < sup else "failed",
+                    "later": after and round((after[5] / c - 1) * 100, 3)})
+    days = {}
+    for r in out:
+        days.setdefault(r["end"] // 86400, []).append(r)
+    for g in days.values():
+        if len(g) == 3 and not any(r["live"] for r in g):
+            top, low = max(g, key=lambda r: r["mv"]), min(g, key=lambda r: r["mv"])
+            for r in g:
+                r["rise"], r["drop"] = r is top and r["mv"] > 0, r is low and r["mv"] < 0
+    return out
+
+
+def _session_table(view):
+    """Per session: how often it went with the trend, what it broke, its biggest moves."""
+    out = {}
+    for name, _, _ in SESSION_PARTS:
+        g = [r for r in view if r["k"] == name and not r["live"]]
+        top = max(g, key=lambda r: r["mv"], default=None)
+        t = {"n": len(g), "best": top and [top["mv"], top["t"]], "days": sum(r["rise"] is not None for r in g),
+             "rise": sum(r["rise"] is True for r in g), "drop": sum(r["drop"] is True for r in g)}
+        for word, sign in (("bear", -1), ("bull", 1)):
+            x = [r["side"] for r in g if r["trend"] == sign]
+            t[word] = [len(x), x.count("with"), x.count("against")]
+        for side in ("up", "down"):
+            t[side] = [sum(r[side] is not None for r in g), sum(r[side] == "held" for r in g)]
+        # [how many, higher a day later]: after any session, and after a break that held
+        for word, x in (("next", g), ("nextUp", [r for r in g if r["up"] == "held"]), ("nextDown", [r for r in g if r["down"] == "held"])):
+            x = [r["later"] for r in x if r["later"] is not None]
+            t[word] = [len(x), sum(v > 0 for v in x)]
+        out[name] = t
+    return out
+
+
+def _session_merge(coin, rows, now):
+    """Save the finished sessions that aren't saved yet. True when there were any."""
+    have = SESSIONS_SAVED.setdefault(coin, [])
+    last = have[-1][0] if have else 0
+    new = [r for r in rows if r[0] > last and _session_end(r) <= now]
+    have.extend(new)
+    _session_live[coin] = rows[-1] if rows and _session_end(rows[-1]) > now else None
+    return bool(new)
+
+
+async def session_check(session, coin, now=None):
+    now = now or time.time()
+    have = SESSIONS_SAVED.get(coin)
+    if have and now - have[-1][0] < 12 * 86400:
+        h1 = await get_candles(session, coin, "1h", background=True)
+        h4 = closed_only(await get_candles(session, coin, "4h", live=False, background=True))
+    else:  # first start, or a long pause: everything Hyperliquid still has
+        got = []
+        for tf in ("1h", "4h"):
+            data = await hl_info(session, {"type": "candleSnapshot", "req": {
+                "coin": coin, "interval": tf, "startTime": int((now - 4900 * _TF_SEC[tf]) * 1000), "endTime": int(now * 1000)}}, True)
+            got.append([{"t": c["t"], "o": float(c["o"]), "h": float(c["h"]), "l": float(c["l"]), "c": float(c["c"])} for c in data or []])
+        h1, h4 = got[0], [c for c in got[1] if c["t"] // 1000 + _TF_SEC["4h"] <= now]
+    if not h1 or not h4 or now - h1[-1]["t"] / 1000 > 7200:
+        return False  # old candles: a session would be saved without its end
+    # saved once a candle after its end is there, so its last hour is complete
+    return _session_merge(coin, await asyncio.to_thread(_session_build, h1, h4), h1[-1]["t"] / 1000)
+
+
+async def session_loop(app):
+    await asyncio.sleep(45)
+    save = False
+    while True:
+        for coin in BOUNCE_COINS:
+            try:
+                save |= await session_check(app["session"], coin)
+            except Exception as e:
+                print("session error", coin, type(e).__name__, e)
+        if save:
+            try:
+                text = json.dumps(SESSIONS_SAVED, separators=(",", ":"))
+                await asyncio.to_thread(write_text_safe, SESSIONS_FILE, text)
+                save = False
+            except Exception as e:
+                print("session save error", type(e).__name__, e)
+        await asyncio.sleep(SESSION_EVERY)
+
+
+def _session_rows(coin, now):
+    """Everything saved plus the running session."""
+    rows, live = SESSIONS_SAVED.get(coin, []), _session_live.get(coin)
+    return rows + [live] if live and now - _session_end(live) < 1800 else rows
+
+
+def _session_latest(coin):
+    """The last three sessions, for the Brain's Now tab."""
+    now = time.time()
+    return _session_view(_session_rows(coin, now)[-9:], now)[-3:]
+
+
+async def api_sessions(request):
+    """?coin&days -> {rows: oldest first, table: over those days, past: the same table
+    on older prices, since, hours: {session: [opens, closes] in UTC}}."""
+    coin, now = request.query.get("coin", ""), time.time()
+    if coin not in BOUNCE_COINS:
+        return web.json_response({"error": "Sessions are tracked for SPX and NDX."}, status=404)
+    rows = _session_rows(coin, now)
+    days = max(1, min(3650, _f(request.query.get("days")) or 30))
+    view = [r for r in _session_view(rows, now) if r["t"] >= now - days * 86400]
+    return web.json_response({"rows": view[-1200:], "table": _session_table(view), "past": SESSIONS_PAST[coin],
+                              "since": rows[0][0] if rows else None,
+                              "hours": {n: [h, (h + k) % 24] for n, h, k in SESSION_PARTS}})
+
+
+# ---------- My buys: what the owner holds, typed in by hand ----------
+# {coin: {"rev": n, "costs": fees and funding paid in $, "sell": price or None,
+#         "buys": [[price, size in $, time or None, what the Brain said or None], ...]}}
+# sell = the high before the drop. It is set with the first buy and stays until the owner
+# changes it. Sold trades move to trades.json for good, so they can be compared with the
+# tickets later: {coin: [{id, start, end, buys, costs, sell, sold, profit}, ...]}.
+BUYS_FILE = STATE_DIR / "buys.json"
+BUYS_MAX = 200
+BUYS = read_state(BUYS_FILE, dict, {})
+TRADES_FILE = STATE_DIR / "trades.json"
+TRADES = read_state(TRADES_FILE, dict, {})
+_buys_lock = asyncio.Lock()
+
+
+def open_trade(coin):
+    """The trade that is open now: {own, n, avg, next, sell, start}. The owner's typed
+    buys, else the open ticket with equal buys every DROP_STEP lower, or None. A ticket
+    that the owner has already sold no longer counts."""
+    own = BUYS.get(coin) or {}
+    if own.get("buys"):
+        buys = own["buys"]
+        usd, units = sum(b[1] for b in buys), sum(b[1] / b[0] for b in buys)
+        return {"own": True, "n": len(buys), "avg": (usd + own.get("costs", 0)) / units, "sell": own.get("sell"),
+                "next": min(b[0] for b in buys) * (1 - DROP_STEP),
+                "start": min((b[2] for b in buys if len(b) > 2 and b[2]), default=None)}
+    k = open_ticket(coin)
+    if not k or any(t["end"] > k["start"] for t in TRADES.get(coin, [])):
+        return None
+    prices = [k["price"] * (1 - DROP_STEP) ** i for i in range(k["buys"] + 1)]
+    return {"own": False, "n": k["buys"], "avg": k["buys"] / sum(1 / p for p in prices[:-1]),
+            "sell": k["target"], "next": prices[-1], "start": k["start"]}
+
+
+async def _sell_price(session, coin, buys):
+    """The high before the drop, for a new list of buys: the open ticket's, else the
+    highest of the last 10 days. None when price was already there."""
+    k = open_ticket(coin)
+    price = k and k["target"]
+    if not k:
+        try:
+            cs = closed_only(await asyncio.wait_for(get_candles(session, coin, "4h", live=False), 8))
+            got = cs and _brain_target(coin, cs)
+            price = got and got[0]
+        except Exception as e:
+            print("sell price error", coin, type(e).__name__, e)
+    return price if price and price > min(b[0] for b in buys) * 1.003 else None
+
+
+def _buys_clean(b):
+    """The checked {"costs", "buys"} of a request, or None. A buy is [price, size],
+    with its time when it was made earlier, and what the Brain said when it was saved before."""
+    try:
+        costs, buys = float(b.get("costs") or 0), []
+        for x in b["buys"]:
+            t, said = (list(x[2:]) + [None, None])[:2]
+            if not (t is None or 0 < float(t) < time.time() + 86400) or not (said is None or isinstance(said, dict)) \
+                    or len(json.dumps(said)) > 4000:
+                return None
+            buys.append([float(x[0]), float(x[1]), t and int(t), said] if len(x) != 2 else [float(x[0]), float(x[1])])
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return None
+    ok = abs(costs) < 1e9 and len(buys) <= BUYS_MAX and all(0 < x[0] < 1e9 and 0 < x[1] < 1e10 for x in buys)
+    return {"costs": costs, "buys": buys} if ok else None
+
+
+async def _buy_said(session, coin):
+    """What the Brain says at this moment, short, to keep with a buy."""
+    try:
+        r = await asyncio.wait_for(brain_now(session, coin, max_age=30), 8)
+    except Exception as e:
+        print("buy reading error", coin, type(e).__name__, e)
+        return None
+    return {"t": r["t"], "px": r["px"], "score": r["score"], "label": r["label"],
+            "parts": [[p["k"], p["v"], p["pts"]] for p in r["parts"]], "rules": BRAIN_VERSION}
+
+
+async def _buys_change(session, coin, b):
+    """One change of one market. Returns an error (text, status) or None. The files are
+    written before the answer: "saved" must be true."""
+    old, trades = BUYS.get(coin, {}), TRADES.get(coin, [])
+    rev = old.get("rev", 0)
+    if b.get("rev") != rev:
+        return "Your buys were changed on another device. Here is the newest list.", 409
+    back = None
+    if "sold" in b:  # everything sold at this price: keep the finished trade
+        price, buys = _f(b["sold"]), old.get("buys")
+        if not buys or not price or not 0 < price < 1e9:
+            return "Enter the price you sold at.", 400
+        usd, costs, now = sum(x[1] for x in buys), old.get("costs", 0), int(time.time())
+        done = {"id": _new_id(), "start": min((x[2] for x in buys if len(x) > 2 and x[2]), default=None), "end": now,
+                "buys": buys, "costs": costs, "sell": old.get("sell"), "sold": price,
+                "profit": round(sum(x[1] / x[0] for x in buys) * price - usd - costs, 2)}
+        write_text_safe(TRADES_FILE, json.dumps({**TRADES, coin: [*trades, done]}))
+        TRADES[coin] = [*trades, done]
+        new = {"costs": 0, "sell": None, "buys": []}
+    elif "back" in b:  # a finished trade was a mistake: open it again
+        back = next((t for t in trades if t["id"] == b["back"]), None)
+        if not back or old.get("buys"):
+            return "Another trade is open in this market. Sell or remove it first.", 400
+        new = {"costs": back["costs"], "sell": back["sell"], "buys": back["buys"]}
+    else:
+        new = _buys_clean(b)
+        if not new:
+            return "Check the price and the size.", 400
+        if any(len(x) == 2 for x in new["buys"]):
+            said, now = await _buy_said(session, coin), int(time.time())
+            new["buys"] = [x if len(x) > 2 else [*x, now, said] for x in new["buys"]]
+        price = _f(b["sell"]) if b.get("sell") else old.get("sell") if old.get("buys") else None
+        if price is not None and not 0 < price < 1e9:
+            return "Check the sell price.", 400
+        new["sell"] = None if not new["buys"] else price or await _sell_price(session, coin, new["buys"])
+    after = {**BUYS, coin: {"rev": rev + 1, **new}}
+    write_text_safe(BUYS_FILE, json.dumps(after))
+    BUYS.update(after)
+    if back:
+        TRADES[coin] = [t for t in trades if t is not back]
+        write_text_safe(TRADES_FILE, json.dumps(TRADES))
+    _brain_cache.pop(coin, None)  # its target may be another one now
+    return None
+
+
+async def api_buys(request):
+    """GET -> {coin: {rev, costs, sell, buys, trades, px}} for ?coin and every market with
+    buys; PUT {coin, rev} with {costs, buys, sell?} to replace one market, {sold: price} to
+    finish the trade or {back: id} to open a finished one again. An old rev is refused,
+    so a page left open on another device can't undo newer buys."""
+    coin = request.query.get("coin", "")
+    if request.method == "PUT":
+        b = await request.json()
+        coin = str(b.get("coin") or "")
+        if not re.fullmatch(r"[\w:.-]{1,40}", coin):
+            return web.json_response({"error": "unknown market"}, status=400)
+        async with _buys_lock:  # one after the other, so a double tap can't sell twice
+            err = await _buys_change(request.app["session"], coin, b)
+        if err:
+            return web.json_response({"error": err[0]}, status=err[1])
+    elif not re.fullmatch(r"[\w:.-]{1,40}", coin):
+        return web.json_response({"error": "unknown market"}, status=400)
+
+    async def one(c):
+        try:
+            book = await asyncio.wait_for(get_book(request.app["session"], c, 5, ttl=10), 8)
+            px = (book["bid"] + book["ask"]) / 2
+        except Exception:
+            px = None
+        return c, {"rev": 0, "costs": 0, "sell": None, "buys": [], **BUYS.get(c, {}), "trades": TRADES.get(c, []), "px": px}
+    coins = dict.fromkeys([coin, *(c for c, v in BUYS.items() if v["buys"])])
+    return web.json_response(dict(await asyncio.gather(*map(one, coins))))
+
+
+# ---------- download of the saved data ----------
+def _records_list():
+    """[(path, name in the archive, bytes)]: market data and Brain readings only,
+    never settings, alerts or buys."""
+    files = [f for d in (RECORD_DIR, BRAIN_LOG_DIR) if d.exists() for f in sorted(d.rglob("*")) if f.is_file()]
+    files += [f for f in (BRAIN_FILE, OPTHIST_FILE, TICKETS_FILE, SESSIONS_FILE, WHALES_FILE) if f.exists()]
+    out = []
+    for f in files:
+        try:
+            if f.suffix != ".tmp":
+                out.append((f, str(f.relative_to(STATE_DIR)), f.stat().st_size))
+        except OSError:
+            continue  # compressed or replaced just now
+    return out
+
+
+async def api_records(request):
+    """GET ?info=1 -> {files, bytes}; without it all of them as one .tar file,
+    sent piece by piece so that it needs neither memory nor disk space."""
+    await asyncio.to_thread(record_flush)
+    files = await asyncio.to_thread(_records_list)
+    if request.query.get("info"):
+        return web.json_response({"files": len(files), "bytes": sum(n for _, _, n in files)})
+    name = f"brain-data-{_utc_now().date().isoformat()}.tar"
+    resp = web.StreamResponse(headers={"Content-Type": "application/x-tar",
+                                       "Content-Disposition": f'attachment; filename="{name}"'})
+    await resp.prepare(request)
+    for path, arc, _ in files:
+        try:
+            fh = await asyncio.to_thread(open, path, "rb")
+        except OSError:
+            continue
+        with fh:
+            info = tarfile.TarInfo("brain-data/" + arc)
+            st = os.fstat(fh.fileno())
+            info.size, info.mtime, left = st.st_size, int(st.st_mtime), st.st_size
+            await resp.write(info.tobuf())
+            while left:  # exactly the announced size, also if the file grows meanwhile
+                chunk = await asyncio.to_thread(fh.read, min(left, 1 << 18))
+                if not chunk:
+                    raise RuntimeError(f"{arc} got shorter while it was sent")
+                left -= len(chunk)
+                await resp.write(chunk)
+            await resp.write(b"\0" * (-info.size % 512))
+    await resp.write(b"\0" * 1024)
+    await resp.write_eof()
+    return resp
+
+
+# ---------- the loop behind the quiet records ----------
+RECORD_EVERY = 300          # open positions of SPX and NDX
+RECORD_ALL_EVERY = 3600     # the same for every other market
+RECORD_WALLS_EVERY = 900
+_record_days = {}           # coin -> newest day of candles saved
+
+
+def _record_known_days():
+    """Days of candles already saved, so that a restart doesn't save them again."""
+    for f in sorted(RECORD_DIR.glob("candles-*.jsonl*"))[-2:]:
+        if f.suffix == ".tmp":
+            continue
+        with (gzip.open if f.suffix == ".gz" else open)(f, "rt") as fh:
+            for line in fh:
+                try:
+                    x = json.loads(line)
+                    _record_days[x["c"]] = max(_record_days.get(x["c"], ""), x["d"])
+                except Exception:
+                    continue
+
+
+async def _record_markets(session, everything):
+    m = await hl_info(session, {"type": "metaAndAssetCtxs", "dex": "xyz"}, background=True)
+    out = {a["name"]: [_f(c.get(k)) for k in ("openInterest", "funding", "markPx", "oraclePx")]
+           for a, c in zip(m[0]["universe"], m[1])
+           if (everything and not a.get("isDelisted")) or a["name"] in OPT_DAILY}
+    if out:
+        record("markets", {"t": int(time.time()), "m": out})
+
+
+async def _record_walls(session, coin):
+    bid, ask, book = await get_mid_and_book(session, coin, 3, ttl=30)
+    big = {s: [[round(z["lo"], 6), round(z["hi"], 6), round(z["ntl"])]
+               for z in sorted(book[s], key=lambda z: -z["ntl"])[:8]] for s in ("bids", "asks")}
+    record("walls", {"c": coin, "t": int(time.time()), "bid": bid, "ask": ask, **big})
+
+
+async def _record_candles(session, coin):
+    """Finished days of 5-minute candles, from the ones the Brain already loads."""
+    today = _utc_now().date().isoformat()
+    if _record_days.get(coin, "") >= (_utc_now().date() - dt.timedelta(days=1)).isoformat():
+        return
+    days = {}
+    for c in closed_only(await get_candles(session, coin, "5m", live=False, background=True)):
+        day = dt.datetime.fromtimestamp(c["t"] / 1000, dt.timezone.utc).date().isoformat()
+        days.setdefault(day, []).append([c["t"] // 1000, c["o"], c["h"], c["l"], c["c"], c["v"]])
+    for day in sorted(days)[1:]:  # the first day is usually cut off
+        if _record_days.get(coin, "") < day < today:
+            record("candles", {"c": coin, "d": day, "k": days[day]})
+            _record_days[coin] = day
+
+
+async def _record_chain(coin):
+    """The saved option chain, once per day it describes. Never downloads one."""
+    sym = _opt_symbol(coin)
+    chain = await load_chain(sym)
+    if chain and re.fullmatch(r"\d{4}-\d\d-\d\d", str(chain.get("date"))):
+        await asyncio.to_thread(record_file, f"options/{sym}-{chain['date']}.json.gz",
+                                lambda: json.dumps(chain, separators=(",", ":")))
+
+
+async def record_loop(app):
+    """Keep what can't be downloaded later. Its own task: if anything here fails
+    or is slow, the chart, the Brain and the alerts don't notice."""
+    session, last = app["session"], {}
+
+    async def step(name, every, job):
+        slot = int(time.time() // every)
+        if last.get(name) == slot:
+            return
+        try:
+            await asyncio.wait_for(job(), 60)
+            last[name] = slot
+        except Exception as e:
+            print("record error", name, type(e).__name__, e)
+
+    async def markets():
+        slot = int(time.time() // RECORD_ALL_EVERY)
+        await _record_markets(session, last.get("all") != slot)
+        last["all"] = slot
+
+    try:
+        if BRAIN_FILE.exists():
+            await asyncio.to_thread(record_file, "brain-before.json.gz", BRAIN_FILE.read_text)
+        await asyncio.to_thread(_record_known_days)
+    except Exception as e:
+        print("record error", type(e).__name__, e)
+    await asyncio.sleep(45)  # let the chart, the alerts and the Brain start first
+    while True:
+        await step("markets", RECORD_EVERY, markets)
+        for coin in OPT_DAILY:
+            await step("walls " + coin, RECORD_WALLS_EVERY, lambda: _record_walls(session, coin))
+            await step("candles " + coin, 3600, lambda: _record_candles(session, coin))
+            await step("chain " + coin, RECORD_WALLS_EVERY, lambda: _record_chain(coin))
+        await asyncio.to_thread(record_flush)
+        await asyncio.sleep(30)
 
 
 # ---------- app wiring ----------
@@ -3980,6 +4868,9 @@ async def on_startup(app):
     app["brain_task"] = asyncio.create_task(brain_loop(app))
     app["brain_alert_task"] = asyncio.create_task(brain_alert_loop(app))
     app["depth_alert_task"] = asyncio.create_task(depth_alert_loop(app))
+    app["record_task"] = asyncio.create_task(record_loop(app))
+    app["ticket_task"] = asyncio.create_task(ticket_loop(app))
+    app["session_task"] = asyncio.create_task(session_loop(app))
 
 
 async def on_cleanup(app):
@@ -3991,6 +4882,9 @@ async def on_cleanup(app):
     app["brain_task"].cancel()
     app["brain_alert_task"].cancel()
     app["depth_alert_task"].cancel()
+    app["record_task"].cancel()
+    app["ticket_task"].cancel()
+    app["session_task"].cancel()
     save_stream_state()
     save_journal()
     await app["session"].close()
@@ -4029,7 +4923,12 @@ def make_app():
         web.get("/api/health", api_health),
         web.get("/api/brain", api_brain),
         web.get("/api/brainhistory", api_brain_history),
+        web.get("/api/buys", api_buys),
+        web.put("/api/buys", api_buys),
+        web.get("/api/records", api_records),
         web.get("/api/brainmoment", api_brain_moment),
+        web.get("/api/tickets", api_tickets),
+        web.get("/api/sessions", api_sessions),
         web.get("/api/brainscore", api_brain_score),
         web.get("/api/brainpoints", api_brain_points),
         web.post("/api/brainpoints", api_brain_points),
