@@ -594,6 +594,7 @@ body{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-siz
   #tlBlk,#tlAll,#tlDraw{display:none!important;}#tlMk .tlk6{display:none;}
 }
 @media (min-width:1100px) and (max-width:1249px){.tlx{grid-template-columns:70px 56px 44px minmax(0,1fr) 38px 22px;}#tlTab{font-size:11px;}#tlNav{gap:4px;padding:0 8px;}#tlNav .w{padding:0 6px;font-size:11px;}#tlNav .w.t{min-width:26px;padding:0 5px;}#tlNav .w svg{width:16px;height:16px;}#tlNav .gap{margin-left:6px;}}
+@media (min-width:1250px) and (max-width:1319px){.tlx{grid-template-columns:82px 52px 44px minmax(0,1fr) 44px 24px;}#tlNav{gap:4px;padding:0 8px;}#tlNav .w{padding:0 7px;}}
 /* less high: first the news line goes, then the tables, then the left column */
 @media (min-width:721px) and (max-height:719px){:root{--th:135px;}#tlNw{height:22px;display:flex;background:var(--key);}#tlNwH{width:max(var(--lw),302px);height:22px;line-height:22px;}#tlNwL{flex:1;min-width:0;height:22px;grid-template-columns:repeat(3,minmax(0,1fr));}#tlNwL .tln{padding-left:16px;}#tlNwL .tln:nth-child(n+4){display:none;}}
 @media (min-width:721px) and (max-height:609px){:root{--th:0px;}#tlTab{display:none;}}
@@ -620,6 +621,10 @@ body{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-siz
 @media (max-width:720px) and (max-height:430px){
   :root:not(.tlonly):not(.tlclean){--ah:24px;}#tlAns{display:flex;gap:9px;align-items:baseline;}#tlWord{font-size:14px;line-height:20px;letter-spacing:0;}#tlR1{align-self:baseline;color:var(--sub);font-size:14px;line-height:20px;}#tlR2,#tlSq{display:none;}
 }
+/* alerts of the Brain, in ALERTS and on the Brain's own page */
+.tlar{margin:0;padding-left:0;padding-right:0;border-radius:0;}.tlar .t>b{flex:0 0 38px;font-size:12.5px;}.tlar .ti .d{white-space:normal;}.tlar .ti:not([data-ago]){cursor:default;}
+.tlarh{display:flex;align-items:center;justify-content:space-between;}.tlarh button{background:none;border:0;padding:6px 0 6px 12px;margin:-6px 0;font:inherit;font-weight:500;color:var(--muted);cursor:pointer;text-transform:none;}.tlarh button:hover{color:var(--text);}
+#brMk{margin:6px 0 12px;}
 </style>
 </head>
 <body>
@@ -741,12 +746,14 @@ body{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-siz
   </div>
   <div data-tab="facts"><div id="brFacts"></div></div>
   <div data-tab="al">
-    <label>Telegram alert when the number with the <b id="brAlTf">4h</b> trend</label>
+    <label>Telegram alert for</label>
+    <div class="tlk3" id="brMk" role="group" aria-label="Market"></div>
+    <label>when its number with the <b id="brAlTf">4h</b> trend</label>
     <div class="pp"><div><select id="brOp" aria-label="Direction"><option value="up">rises to</option><option value="down">falls to</option></select></div>
     <div><input type="number" id="brVal" value="40" min="-100" max="100" step="5" aria-label="Brain number"></div>
     <button class="add" id="brAdd">Add</button></div>
     <div id="brAlerts"></div>
-    <div class="mut" style="margin-top:8px">Checked every 30 seconds, day and night. You get one message, and it can alert again after the number moves back by 5. An alert keeps the trend (4h or 1h) it was made with.</div>
+    <div class="mut" style="margin-top:8px">Checked every 30 seconds, day and night, whatever market you have open. You get one message, and it can alert again after the number moves back by 5. An alert keeps the trend (4h or 1h) it was made with.</div>
     <div class="brdpal"><b style="color:var(--text)">Depth levels</b> <span class="mut">Tap to switch on. One message each per setup.</span><div id="dpAlerts"></div></div>
   </div>
   <div data-tab="pts">
@@ -776,6 +783,7 @@ body{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-siz
   <div class="btnrow"><button class="add" id="muteBtn"></button><button class="add" id="testBtn">Test Telegram</button></div>
   <div id="testRes" class="mut" style="margin-bottom:4px"></div>
   <div id="health" class="mut" style="margin-bottom:4px"></div>
+  <div id="alBrain"></div>
   <div id="alList"></div>
   <div id="alOther"></div>
 </div>
@@ -1169,7 +1177,7 @@ function renderOther(){
   const el=document.getElementById("alOther"),by={};
   levels.filter(l=>l.coin!==coin&&l.alert_enabled).forEach(l=>(by[l.coin]=by[l.coin]||[]).push(l));
   const cs_=Object.keys(by).sort();
-  el.innerHTML=cs_.length?`<div class="lvh">On other charts</div>`+cs_.map(c=>`<div class="lv"><div class="t"><div class="ti" data-go="${escH(c)}" title="open this chart"><div class="n">${escH(nameOf(c))}</div><div class="d">${escH(by[c].map(l=>isSetup(l)?(l.note||(l.kind==="score"?"Score alert":"Combined alert")):`${shortNote(l.note)||{line:"Line",fib:"Fib"}[l.kind]||"Level"}${l.kind==="level"?" "+(+l.price):""}`).slice(0,4).join(" · "))}${by[c].length>4?` · +${by[c].length-4} more`:""}</div></div><span class="mut">${by[c].length} on ›</span></div></div>`).join(""):"";
+  el.innerHTML=cs_.length?`<div class="lvh">On other charts</div>`+cs_.map(c=>`<div class="lv"><div class="t"><div class="ti" data-go="${escH(c)}" title="open this chart"><div class="n">${escH(tlNm(c))}</div><div class="d">${escH(by[c].map(l=>isSetup(l)?(l.note||(l.kind==="score"?"Score alert":"Combined alert")):`${shortNote(l.note)||{line:"Line",fib:"Fib"}[l.kind]||"Level"}${l.kind==="level"?" "+(+l.price):""}`).slice(0,4).join(" · "))}${by[c].length>4?` · +${by[c].length-4} more`:""}</div></div><span class="mut">${by[c].length} on ›</span></div></div>`).join(""):"";
   el.querySelectorAll("[data-go]").forEach(x=>x.onclick=()=>setCoin(x.dataset.go));
 }
 /* is the alert engine alive? */
@@ -1192,7 +1200,7 @@ function renderAlerts(){
   document.getElementById("alN").textContent=on||"";
   document.getElementById("opBtn").classList.toggle("on",mine.some(l=>(l.note||"").startsWith("📌")));
   const box=document.getElementById("alList");box.innerHTML="";
-  if(!mine.length)box.innerHTML=`<div class="lvh">${escH(nameOf(coin))}: nothing saved yet</div><div class="mut">Draw a level with ─, load Options, or tap New alert.</div>`;
+  if(!mine.length)box.innerHTML=`<div class="lvh">${escH(tlNm(coin))}: nothing saved yet</div><div class="mut">Draw a level with ─, load Options, or tap New alert.</div>`;
   const repopts=rv=>`<option value="always"${(rv||'always')==='always'?' selected':''}>every time</option><option value="once"${rv==='once'?' selected':''}>only once</option>`;
   const tfopts=tv=>Object.keys(TFN).map(k=>`<option value="${k}"${(tv||'4h')===k?' selected':''}>${TFN[k]}</option>`).join("");
   const setup=isSetup;
@@ -1200,7 +1208,7 @@ function renderAlerts(){
   const GN=["Setups","My levels and lines","Option levels","Order-book walls"];
   let last=-1;
   [...mine].sort((a,b)=>grp(a)-grp(b)||(b.price||0)-(a.price||0)).forEach(l=>{
-    const g=grp(l);if(g!==last){last=g;const h=document.createElement("div");h.className="lvh";h.textContent=(box.children.length?"":nameOf(coin)+" · ")+GN[g];box.appendChild(h);}
+    const g=grp(l);if(g!==last){last=g;const h=document.createElement("div");h.className="lvh";h.textContent=(box.children.length?"":tlNm(coin)+" · ")+GN[g];box.appendChild(h);}
     const d=document.createElement("div");d.className="lv";const open=openRows.has(l.id);let n,sub,more,extra="";
     if(setup(l)){const c=l.conditions||[];n=l.note||(l.kind==="score"?"Score alert":"Combined alert");
       sub=`${TFN[l.timeframe]||"4h"} · ${l.kind==="score"?`${l.threshold||Math.max(1,c.length-2)} of ${c.length} must be true`:c.length===1?"1 condition":`all ${c.length} must be true`}${l.confirm==="close"?" · on close":""}`;
@@ -2482,20 +2490,6 @@ function brChart(F,K){
 }
 let brMark=()=>{};
 const BRS=["Trend","Options","Walls","Fills","Whales"],BRA="Price action";
-/* Telegram alerts on the Brain number; the server checks them day and night */
-const brRule=a=>`${a.op==="up"?"Rises to":"Falls to"} ${sgn(a.value)} (${a.tf||"4h"})`;
-async function brAlerts(method,q,body){
-  const box=document.getElementById("brAlerts");
-  try{
-    const d=await(await fetch("/api/brainalerts"+(q||""),{method:method||"GET",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined})).json();
-    if(d.error){toast(d.error);return null;}
-    const rows=d.filter(a=>a.coin===coin),other=d.filter(a=>a.coin!==coin);
-    box.innerHTML=rows.map(a=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0 0"><b>${brRule(a)}</b><span class="mut" style="flex:1">${a.armed?"":"already there, waits for next time"}</span><span class="cx" data-x="${escH(a.id)}" role="button" aria-label="Delete">✕</span></div>`).join("")+
-      (other.length?`<div class="mut" style="padding-top:6px">Other markets: ${other.map(a=>`${escH(nameOf(a.coin))} ${brRule(a).toLowerCase()}`).join(" · ")}</div>`:"");
-    box.querySelectorAll("[data-x]").forEach(x=>x.onclick=()=>{const a=rows.find(r=>r.id===x.dataset.x);brAlerts("DELETE","?id="+encodeURIComponent(a.id));toast("Brain alert deleted","Undo",()=>brAlerts("POST","",{coin:a.coin,op:a.op,value:a.value,tf:a.tf||"4h"}));});
-    return d;
-  }catch(e){toast("Couldn't reach the server");return null;}
-}
 /* Telegram for the depth levels: setup and level 1 to 3, per market */
 let dpBusy=false;
 async function dpAlerts(body){
@@ -2503,17 +2497,10 @@ async function dpAlerts(body){
   try{
     const d=await(await fetch("/api/depthalerts",body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined)).json();
     if(d.error){toast(d.error);return;}
-    box.innerHTML=Object.entries(d.on).map(([c,on])=>`<div class="dprow"><span>${c==="xyz:SP500"?"SPX":"NDX"}</span>${["setup",1,2,3].map(k=>`<button data-c="${c}" data-k="${k}" class="${on.includes(k)?"on":""}" aria-pressed="${on.includes(k)}">${on.includes(k)?"":""}${nm[k]}</button>`).join("")}</div>`).join("");
+    if(body)tlAlS.dp++;tlDp=d.on;tlAlDraw();tlSoon();box.innerHTML=Object.entries(d.on).sort((a,b)=>TLM2.indexOf(a[0])-TLM2.indexOf(b[0])).map(([c,on])=>`<div class="dprow"><span>${c==="xyz:SP500"?"SPX":"NDX"}</span>${["setup",1,2,3].map(k=>`<button data-c="${c}" data-k="${k}" class="${on.includes(k)?"on":""}" aria-pressed="${on.includes(k)}">${on.includes(k)?"":""}${nm[k]}</button>`).join("")}</div>`).join("");
     box.querySelectorAll("button").forEach(b=>b.onclick=()=>dpAlerts({coin:b.dataset.c,item:b.dataset.k==="setup"?"setup":+b.dataset.k,on:!b.classList.contains("on")}));
     if(body){const w=`${body.coin==="xyz:SP500"?"SPX":"NDX"} ${nm[body.item].toLowerCase()}`;toast(!body.on?`Off: ${w}`:d.past?`On: ${w}. It already happened in this setup, so you'll hear at the next one`:`Telegram on: ${w}`);}
   }catch(e){toast("Couldn't reach the server");}finally{dpBusy=false;}
-}
-async function brAdd(){
-  const v=parseFloat(document.getElementById("brVal").value),op=document.getElementById("brOp").value;
-  if(isNaN(v)||v<-100||v>100){toast("Enter a number from −100 to 100");return;}
-  const c=coin,f=brTf,d=await brAlerts("POST","",{coin:c,op,value:v,tf:f});if(!d)return;
-  const a=d.find(x=>x.coin===c&&x.op===op&&x.value===Math.round(v)&&(x.tf||"4h")===f);
-  toast(a&&!a.armed?`Saved. ${nameOf(c)} is already there, so you'll hear the next time it gets there`:`Telegram when ${nameOf(c)} Brain (${f} trend) ${op==="up"?"rises":"falls"} to ${sgn(Math.round(v))}`);
 }
 
 /* ---- ⚖️ buyers vs sellers: resting $ within ±x% of price ---- */
@@ -2962,6 +2949,9 @@ const TLK={put_wall:["PUT","Put wall",TLC.green],call_wall:["CALL","Call wall",T
 const TLN={"Put Wall":"put_wall","Call Wall":"call_wall","Max Pain":"max_pain","Gamma Flip":"gamma_flip"};
 const tlShort=n=>n>=1e6?(n/1e6).toFixed(n<9.95e6?1:0)+"M":Math.round(n/1e3)+"K",tlCt=n=>n>=1000?`${(n/1000).toFixed(n<9950?1:0)}K`:String(n);
 const tlDay=e=>e===faNy()?"today":faE(e);
+/* options end at 16:00 in New York, from then on their levels are over */
+const tlNyF=new Intl.DateTimeFormat("en-GB",{timeZone:"America/New_York",hour:"2-digit",hourCycle:"h23"});
+const tlOver=e=>{const n=faNy(),w=fa&&fa.coin===coin&&fa.walls&&fa.walls.near;return e<n||e===n&&+tlNyF.format(new Date())>=16||!!w&&e<w.expiry;};
 /* what an alert is called when it was made from the list */
 const TLOWN=/^(Old high|10-day high|Next buy|(New York|London|Asia|Tokyo|Sydney) (high|low))$/;
 let tlIndAt=0,tlIndV=[];
@@ -2999,7 +2989,7 @@ function tlRows(){
   levels.filter(l=>l.coin===coin&&!["line","fib","confluence","score"].includes(l.kind)&&l.price>0).forEach(l=>{
     const n=l.note||"",o=/^📌\s*(QQQ )?(Put Wall|Call Wall|Max Pain|Gamma Flip)\s*(\d{4}-\d\d-\d\d)?/.exec(n),w=/^📊\s*(Buy|Sell) wall (\S+)/.exec(n),c=tlCol(l.color),same=R.find(r=>!r.lv&&Math.abs(r.p/l.price-1)<2e-4&&(o?!o[1]&&r.kind===TLN[o[2]]&&(!o[3]||r.exp===o[3]):n===r.mk));
     if(same){same.lv=l;same.al=l.alert_enabled;return;}
-    if(o){const k=TLK[TLN[o[2]]],e=o[3],gone=e&&e<faNy(),s=e&&(W.find(q=>fa.walls[q[0]].expiry===e)||[])[1];add("lv"+l.id,l.price,o[1]?tlCol(l.color):k[2],o[1]?`Q ${k[0]}`:`${k[0]}${s?" "+s:""}`,`${o[1]?"QQQ "+k[1].toLowerCase():k[1]}${e?" "+tlDay(e):""}`,{pr:l.alert_enabled?1:gone?6:o[1]?4:2,see:1,u:e?gone?"ended":tlDay(e):"",lv:l,al:l.alert_enabled,dim:gone});}
+    if(o){const k=TLK[TLN[o[2]]],e=o[3],gone=!!e&&tlOver(e),s=e&&(W.find(q=>fa.walls[q[0]].expiry===e)||[])[1];add("lv"+l.id,l.price,o[1]?tlCol(l.color):k[2],o[1]?`Q ${k[0]}`:`${k[0]}${s?" "+s:""}`,`${o[1]?"QQQ "+k[1].toLowerCase():k[1]}${e?gone?", ended":" "+tlDay(e):""}`,{pr:l.alert_enabled?1:gone?6:o[1]?4:2,see:1,u:e?gone?"ended":tlDay(e):"",lv:l,al:l.alert_enabled,dim:gone});}
     else if(w)add("lv"+l.id,l.price,w[1]==="Buy"?TLC.green:TLC.red,`${w[1].toUpperCase()} ${w[2].replace("$","").toUpperCase()}`,`${w[1]} wall ${w[2]}, saved`,{pr:2,see:1,line:"dash",u:"alert",lv:l,al:l.alert_enabled});
     else add("lv"+l.id,l.price,c,TLOWN.test(n)?"ALERT":(n||"LEVEL").toUpperCase(),TLOWN.test(n)?`${n}, your alert`:n||"Your level",{pr:1,see:1,line:"dash",u:"yours",lv:l,al:l.alert_enabled});});
   /* the biggest waiting orders */
@@ -3300,7 +3290,7 @@ const TLB={
       ${B&&B.length?`<div class="tlhd"><span>IF YOU BUY NOW</span></div>${(innerHeight<720?B.slice(0,3):B).map(r=>`<div class="tlw"><span>${escH(r[0])}</span><b>${r[1]}</b>${r[2]?`<em>${r[2]}</em>`:""}</div>`).join("")}`:""}${tlB5()}`;
   },
   more(){
-    const N=tlNewL.slice(0,4),D=tlDates().find(x=>!/^Options/.test(x[0]))||tlDates()[0],F=tlFlow(),SA=tlSessions(),S=SA.filter(s=>s[5]&&s[3]!=="inside"),w=F.find(x=>x[0]==="Whales, 24h"),on=levels.filter(l=>l.coin===coin&&l.alert_enabled).length;
+    const N=tlNewL.slice(0,4),D=tlDates().find(x=>!/^Options/.test(x[0]))||tlDates()[0],F=tlFlow(),SA=tlSessions(),S=SA.filter(s=>s[5]&&s[3]!=="inside"),w=F.find(x=>x[0]==="Whales, 24h"),on=tlAlN();
     return`<div class="tlhd"><span>NEW</span><span>since ${tlWhen(tlVisit.a)}</span></div>${N.length?N.map(e=>`<div class="tln"><i>${e.d||tlWhen(e.t)}</i><span>${escH(e.s)}</span></div>`).join(""):`<div class="tlw tlm0">${tlB()||bars.length?"Nothing new.":tlWaitT()}</div>`}<div style="height:6px"></div>${[["DATES","dates",D?`${D[0].startsWith("New York")?D[0]:D[0].toLowerCase()}, ${D[4]==="today"||D[4]==="tomorrow"?D[4]:D[2]}`:""],["ORDERS","orders",w&&w[2]!=="none"&&w[2]!=="…"?`whales ${w[2]} in 24h`:"walls, fills, whales"],["SESSIONS","sessions",S.length?`${S[0][3]} ${S[0][0]}`:SA.length?"inside all of them":"London, New York, Asia"]].map(([n,k,t])=>`<button class="tlb tld" data-b="${k}"><b>${n}</b><span>${escH(t)}</span></button>`).join("")}<button class="tlb tld" data-go="alerts"><b>ALERTS</b><span>${muted?"all muted":on?`${on} on`:tlLevOk?"none on":"…"}</span></button><button class="tlb tld" data-go="all"><b>ALL TOOLS</b><span>draw, indicators, options</span></button>`;
   },
   dates(){const D=tlDates();return`<div class="tlhd"><button class="tlb" data-b="more">‹ DATES</button><span>your time</span></div>${D.length?D.slice(0,8).map(r=>`<div class="tlw"><span>${r[0]}</span><b>${r[2]}</b><em>${r[4]==="today"?r[3]:r[4]}</em></div>`).join(""):`<div class="tlw tlm0">No dates loaded yet.</div>`}<button class="tlb tld" data-go="week"><b>THE WEEK</b><span>your Sunday page</span></button>`;},
@@ -3340,7 +3330,7 @@ function tlLit(){
 const TLICO={level:"M3 12h18M7 12h.01M17 12h.01",trend:"M4 19L20 5",ray:"M4 19L20 5M20 11V5h-6",extended:"M4 19L20 5M20 10V5h-5M4 14v5h5",measure:"M4 4v16h16M9 15l5-5 5 1",fib:"M3 5h18M3 11h18M3 15h18M3 19h18",vwapanchor:"M3 17c5 0 6-10 10-10s3 6 8 6M5 5v14"};
 const TLTOOL=[["level","LEVEL","one price","Level: one price (h)"],["trend","TREND LINE","two points","Trend line (t)"],["ray","RAY","from a point on","Ray (r)"],["extended","EXTENDED","both ways","Extended line (e)"],["measure","MEASURE","% and time","Measure (m)"],["fib","FIB","between 2 prices","Fib (f)"],["vwapanchor","VWAP","from one candle","Anchored VWAP (a)"]];
 const tlSvg=(k,z)=>`<svg viewBox="0 0 24 24" width="${z}" height="${z}" aria-hidden="true"><path d="${TLICO[k]}"/></svg>`;
-const TLW=[["ind","INDICATORS","Add, change or hide (i)"],["opt","OPTIONS","Option levels: day, week, month"],["days","DAY BY DAY","How the option levels moved"],["walls","WALLS","Waiting orders"],["fills","FILLS","Where it traded"],["whales","WHALES","Big orders"],["hist","HISTORY","The Brain's history"],["facts","FACTS","What the tests showed"],["alerts","ALERTS","All alerts"],["candles","CANDLES","Only the candles (v)"]];
+const TLW=[["ind","INDICATORS","Add, change or hide (i)"],["opt","OPTIONS","Option levels: day, week, month"],["days","OPTION HISTORY","How the option levels moved, day by day"],["walls","WALLS","Waiting orders"],["fills","FILLS","Where it traded"],["whales","WHALES","Big orders"],["hist","HISTORY","The Brain's history"],["facts","FACTS","What the tests showed"],["alerts","ALERTS","All alerts"],["candles","CANDLES","Only the candles (v)"]];
 function tlNavBuild(){
   tlE("tlNav").insertAdjacentHTML("beforeend",Object.entries(TFN).map(([k,n])=>`<button class="tlb w t" data-tf="${k}">${n}</button>`).join("")+TLTOOL.map(([k,,,t],i)=>`<button class="tlb w${i?"":" gap"}" data-tool="${k}" title="${t}" aria-label="${t}">${tlSvg(k,17)}</button>`).join("")+TLW.map(([k,n,t],i)=>`<button class="tlb w${i?"":" gap"}" data-go="${k}" title="${t}">${n}</button>`).join("")+`<button class="tlb" id="tlBackB" data-go="back">Show everything again</button>`);
 }
@@ -3349,7 +3339,7 @@ function tlWords(){
   nav.querySelectorAll("[data-tf]").forEach(e=>e.classList.toggle("on",e.dataset.tf===interval));nav.querySelectorAll("[data-tool]").forEach(e=>e.classList.toggle("on",e.dataset.tool===tool));
   const G=k=>`[data-go="${k}"]`;is(G("ind"),p==="indPop");is(G("opt"),p==="opPop",waOn);is(G("days"),!!histRows);is(G("walls"),p==="obPop",obLive||domTimer);is(G("fills"),p==="ftPop",ftLive);is(G("whales"),p==="whPop",whaleOn);
   is(G("hist"),p==="brPop"&&brTab==="hist");is(G("facts"),p==="brPop"&&brTab==="facts");is(G("alerts"),["alerts","confPop","jrnPop"].includes(p));is(G("candles"),chartClean);
-  const n=levels.filter(l=>l.coin===coin&&l.alert_enabled).length,a=nav.querySelector(G("alerts"));tlText(a,muted?"MUTED":`ALERTS${n?" "+n:""}`);nav.querySelector(G("hist")).classList.toggle("tlnew",document.querySelector('#brPop [data-t="hist"]').classList.contains("brnew"));
+  const n=tlAlN(),a=nav.querySelector(G("alerts"));tlText(a,muted?"MUTED":`ALERTS${n?" "+n:""}`);nav.querySelector(G("hist")).classList.toggle("tlnew",document.querySelector('#brPop [data-t="hist"]').classList.contains("brnew"));
   const l=tlE("tlLive");l.className=`w v ${tlLive==="live"?"on":"off"}`;tlText(l,tlLive==="live"?"LIVE":tlLive==="re"?"RECONNECTING":"CONNECTING");
 }
 
@@ -3363,8 +3353,8 @@ const TLGO={
   more9(){tlMore=!tlMore;tlBlock();}
 };
 const TLALL=[["Chart",[["market","MARKETS",()=>"and watchlist"],["market","TIME",()=>"1m to week"],["draw","DRAW",()=>"7 tools"],["ind","INDICATORS",()=>`${inds.filter(shown).length} on`,0],["trend","TREND",()=>"on every time"],["candles","CANDLES",()=>"hide the rest",()=>chartClean]]],
-  ["Levels and orders",[["opt","OPTIONS",()=>"day, week, month",()=>waOn],["days","DAY BY DAY",()=>"option history",()=>!!histRows],["walls","WALLS",()=>"order book",()=>!!obLive],["dom","BUY OR SELL",()=>"who is stronger",()=>!!domTimer],["fills","FILLS",()=>"where it traded",()=>!!ftLive],["whales","WHALES",()=>"big orders",()=>whaleOn]]],
-  ["Alerts",[["alerts","MY ALERTS",()=>"on, off, edit"],["conf","NEW ALERT",()=>"your own rules"],["scan","SCAN",()=>"other markets"],["jrn","JOURNAL",()=>"how they went"],["mute","MUTE",()=>muted?"all are muted":"all alerts",()=>muted],["tg","TELEGRAM",()=>"test it"]]]];
+  ["Levels and orders",[["opt","OPTIONS",()=>"day, week, month",()=>waOn],["days","OPTION HISTORY",()=>"day by day",()=>!!histRows],["walls","WALLS",()=>"order book",()=>!!obLive],["dom","BUY OR SELL",()=>"who is stronger",()=>!!domTimer],["fills","FILLS",()=>"where it traded",()=>!!ftLive],["whales","WHALES",()=>"big orders",()=>whaleOn]]],
+  ["Alerts",[["alerts","MY ALERTS",()=>tlAlN()?`${tlAlN()} on`:"on, off, edit"],["conf","NEW ALERT",()=>"your own rules"],["scan","SCAN",()=>"other markets"],["jrn","JOURNAL",()=>"how they went"],["mute","MUTE",()=>muted?"all are muted":"all alerts",()=>muted],["tg","TELEGRAM",()=>"test it"]]]];
 function tlAllDraw(){tlHtml(tlE("tlAllB"),TLALL.map(([t,K])=>`<div class="tlcap">${t}</div><div class="tlk3">${K.map(([k,n,s,on])=>`<button class="tlb${on&&on()?" on":""}" data-go="${k}"><b>${n}</b>${s()}</button>`).join("")}</div>`).join("")+`<div class="tlcap">Brain</div>${tlB5()}`);}
 /* market, time and watchlist on one page */
 function tlMarket(){if(tlE("wlPop").classList.contains("on")){closePops();return;}openWatchlist();tlMarkMk();}
@@ -3374,9 +3364,12 @@ function tlOnly(on){if(on===tlRoot.classList.contains("tlonly"))return;tlRoot.cl
 function tlLight(id){tlLitRow=tlLitRow===id?null:id;clearTimeout(tlLitT);tlLitT=setTimeout(()=>{tlLitRow=null;scheduleDraw();},3000);scheduleDraw();}
 
 /* everything that is written, at most a few times a second */
+/* the chart makes room for new levels at once, not only with the next trade */
+let tlFitKey="";
 function tlNow(){
   if(!tlReady)return;const wait=tlE("chart").classList.contains("loading"),none=wait?Date.now()-tlLoadAt>2000:!bars.length;if(none)tlText(tlE("tlNone").firstElementChild,wait?"Loading the candles.":`No candles for ${tlName(coin)} yet.`);tlE("tlNone").classList.toggle("on",none);tlE("tlNone").lastElementChild.style.visibility=wait?"hidden":"";
   tlLeftT=tlLeft(tlWide());tlNowState=tlMine();tlList=tlRows();tlLowRead();
+  const fit=[tlList.filter(q=>(q.main||q.al)&&!q.hide).map(q=>q.id+q.p),!!tlBlk,innerHeight<510,chartClean].join();if(fit!==tlFitKey){tlFitKey=fit;cs.applyOptions({});}
   if(Date.now()-tlNewAt>(Date.now()-tlSince<4e4?2000:2e4)){tlNewL=tlNews();tlNewAt=Date.now();}
   tlHead(tlNowState);if(tlWide()){tlLaneWords();tlSides(tlNowState);}tlBlock();tlKeys();scheduleDraw();
 }
@@ -3401,7 +3394,7 @@ function tlInit(){
   document.addEventListener("click",tlClick);
   tlE("tlNone").querySelector("button").addEventListener("click",()=>{tlE("tlNone").classList.remove("on");tlSince=Date.now();load_().then(k=>{if(k!==false){redraw();connect();updStrip();}tlNow();});});
   /* the small cross of a page leads back to where it was opened from */
-  document.querySelectorAll(".pop .ph .cx").forEach(x=>x.addEventListener("click",()=>{const b=tlBack;tlBack=null;if(b&&!tlWide()){closePops();if(b==="tlAll")tlAllDraw();tlE(b).classList.add("on");if(b!=="tlAll")tlBack="tlAll";}}));
+  document.querySelectorAll(".pop .ph .cx").forEach(x=>x.addEventListener("click",()=>{const b=tlBack;tlBack=null;if(b&&!tlWide()){closePops();if(b==="tlAll")tlAllDraw();tlE(b).classList.add("on");if(b!=="tlAll"){tlBack=tlBackTo;tlBackTo=null;}}}));
   const see=new MutationObserver(tlLit);document.querySelectorAll(".pop").forEach(p=>see.observe(p,{attributes:true,attributeFilter:["class"]}));
   const ax=tlE("tlAx");ax.addEventListener("pointerover",e=>{const r=e.target.closest("[data-row]"),h=e.target.closest(".hd b"),n=h?"*":r?r.dataset.row:null;if(n!==tlHover){tlHover=n;scheduleDraw();}});ax.addEventListener("pointerleave",()=>{if(tlHover){tlHover=null;scheduleDraw();}});
   new ResizeObserver(()=>{tlLayKey="";tlSoon();}).observe(tlE("chart"));addEventListener("resize",()=>{if(tlWide())tlOnly(false);tlLayKey="";tlLay();tlSoon();});
@@ -3410,7 +3403,7 @@ function tlInit(){
   if(document.fonts&&document.fonts.load)Promise.all([400,500,700].map(w=>document.fonts.load(`${w} 12px "JetBrains Mono"`))).then(()=>{chart.applyOptions({layout:{fontFamily:TLF+",monospace"}});tlNow();}).catch(()=>{});
 }
 function tlClick(e){
-  const q=s=>e.target.closest(s);let t;if(!q(".pop"))tlBack=null;
+  const q=s=>e.target.closest(s);let t;if(!q(".pop,#toast"))tlBack=null;
   /* a button of a page that shows something on the chart: the chart gets its full height */
   if(q(".pop")&&!q(".cx")&&!tlPop()&&tlBlk)tlShut();
   if(t=q("[data-bell]")){tlBell(t.dataset.bell);return;}
@@ -3443,6 +3436,69 @@ function tlClick(e){
 {const p=setBrTf;setBrTf=function(f){p(f);tlLayKey="";tlLoad();tlNow();};}
 {const p=setBrain;setBrain=function(on){p(on);tlLayKey="";tlNow();};}
 {const p=brShowOn;brShowOn=function(k,id){if(!tlWide()&&tlBlk)tlShut();return p(k,id);};}
+/* ---- every alert in one list: the Brain's number, depth levels and whales stand in ALERTS too, each with its market ---- */
+const TLM2=["xyz:XYZ100","xyz:SP500"],TLDPN={setup:"New setup",1:"Level 1",2:"Level 2",3:"Level 3"};
+const tlAlS={ba:0,dp:0,wa:0};   /* goes up with every change, so an older answer never overwrites it */
+let tlBa=null,tlDp=null,tlWa=null,tlAlAt=0,tlAlBad=false,tlAlC=null,tlBackTo=null;   /* tlAlC: the market chosen for a new alert, null = the one on the chart */
+/* NDX and SPX as everywhere in this look, other markets by their name */
+const tlNm=c=>TLM2.includes(c)?tlName(c):nameOf(c);
+/* all alerts that are on, of every market */
+const tlAlN=()=>levels.filter(l=>l.alert_enabled).length+(tlBa||[]).length+TLM2.reduce((n,c)=>n+((tlDp||{})[c]||[]).length,0)+(tlWa&&tlWa.on?1:0);
+async function tlAlLoad(now){
+  if(!now&&(document.hidden||Date.now()-tlAlAt<60000))return;tlAlAt=Date.now();const s={...tlAlS},g=u=>fetch(u).then(r=>r.ok?r.json():null).catch(()=>null);
+  const[a,d,w]=await Promise.all([g("/api/brainalerts"),g("/api/depthalerts"),g("/api/whalealert")]);
+  if(Array.isArray(a)&&s.ba===tlAlS.ba)tlBa=a;if(d&&d.on&&s.dp===tlAlS.dp)tlDp=d.on;if(w&&!w.error&&s.wa===tlAlS.wa)tlWa=w;tlAlBad=!Array.isArray(a);if(tlAlBad)tlAlAt-=50000;tlAlDraw();tlSoon();
+}
+/* the Brain's number of a market, if the page has it for this trend */
+const tlScore=(c,tf)=>{const b=c===coin?tlB():tlV("br",c);return b&&(b.tf||"4h")===tf?b.score:null;};
+const tlArow=(c,n,d,r,go)=>`<div class="lv tlar"><div class="t"><b>${escH(c)}</b><div class="ti"${go?` data-ago="${go}"`:""}><div class="n">${n}</div><div class="d">${d}</div></div>${r}</div></div>`;
+function tlAlDraw(){
+  const at=c=>(TLM2.indexOf(c)+3)%3,B=[...(tlBa||[])].sort((a,b)=>at(a.coin)-at(b.coin)||a.coin.localeCompare(b.coin)||b.value-a.value);
+  const br=B.map(a=>tlArow(tlName(a.coin),`Brain ${a.op==="up"?"rises":"falls"} to ${sgn(a.value)}`,`${a.tf||"4h"} trend<span data-bn="${escH(a.id)}"></span>`,`<span class="x" data-bx="${escH(a.id)}" role="button" aria-label="Delete this alert">✕</span>`)).join("");
+  const dp=TLM2.map(c=>[c,(tlDp||{})[c]||[]]).filter(x=>x[1].length).map(([c,k])=>tlArow(tlName(c),"Depth levels",k.map(i=>TLDPN[i]).join(" · "),`<span class="mut">${k.length} on ›</span>`,"al")).join("");
+  const wh=tlWa&&tlWa.on?`<div class="lvh">Whale alerts</div>${tlArow("ALL",`Whales of ${obMoney(tlWa.min)} or more`,"every market that is recorded",'<span class="mut">on ›</span>',"whales")}`:"",none=tlAlBad?"The server isn't answering.":tlBa?"None yet.":"Loading.";
+  tlHtml(tlE("alBrain"),`<div class="lvh tlarh"><span>Brain alerts</span><button data-ago="al">${br||dp?"add or change":"add one"} ›</button></div>${br+dp||`<div class="mut">${none}</div>`}${wh}`);
+  tlHtml(tlE("brAlerts"),`<div class="lvh tlarh"><span>Your Brain alerts</span><button data-ago="alerts">all alerts ›</button></div>${br||`<div class="mut">${none}</div>`}`);
+  document.querySelectorAll("[data-bn]").forEach(e=>{const a=B.find(x=>x.id===e.dataset.bn),v=a?tlScore(a.coin,a.tf||"4h"):null;tlText(e,!a?"":a.armed?v==null?"":` · now ${sgn(v)}`:v==null?" · already there, waits for next time":` · now ${sgn(v)}, waits for next time`);});
+  /* the markets to choose from: NDX, SPX, both, and the open one if it's another */
+  const K=[...(TLM2.includes(coin)?[]:[coin]),...TLM2,"both"],m=tlE("brMk");m.style.gridTemplateColumns=`repeat(${K.length},1fr)`;
+  tlHtml(m,K.map(c=>`<button class="tlb" data-am="${escH(c)}"><b>${c==="both"?"BOTH":escH(tlName(c))}</b><span></span></button>`).join(""));
+  m.querySelectorAll("button").forEach(b=>{const c=b.dataset.am,on=c===(tlAlC||coin),v=c==="both"?null:tlScore(c,brTf);b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);tlText(b.lastElementChild,c==="both"?"NDX and SPX":v==null?"…":`now ${sgn(v)}`);});
+}
+const tlAlOpen=()=>tlE("alerts").classList.contains("on")||brIsOpen()&&brTab==="al";
+/* without a method: load the list. Else add or delete one, never two at the same time: the server saves them one by one */
+let tlAlQ=Promise.resolve();
+function brAlerts(method,q,body){
+  if(!method){tlAlDraw();return tlAlLoad(true);}
+  return tlAlQ=tlAlQ.then(()=>tlAlSend(method,q,body));
+}
+async function tlAlSend(method,q,body){
+  tlAlS.ba++;
+  try{
+    const d=await(await fetch("/api/brainalerts"+(q||""),{method,headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined})).json();
+    if(d.error){toast(d.error);return null;}tlAlS.ba++;tlBa=d;tlAlBad=false;tlAlDraw();tlNow();return d;
+  }catch(e){toast("Couldn't reach the server");return null;}
+}
+async function brAdd(){
+  const v=parseFloat(tlE("brVal").value),op=tlE("brOp").value,f=brTf,C=tlAlC==="both"?TLM2:[tlAlC||coin],there=[],b=tlE("brAdd");
+  if(isNaN(v)||v<-100||v>100){toast("Enter a number from −100 to 100");return;}
+  b.disabled=true;tlText(b,"…");   /* the server looks up the number first, that can take a moment */
+  try{for(const c of C){const d=await brAlerts("POST","",{coin:c,op,value:v,tf:f});if(!d)return;const a=d.find(x=>x.coin===c&&x.op===op&&x.value===Math.round(v)&&(x.tf||"4h")===f);if(a&&!a.armed)there.push(tlName(c));}}
+  finally{b.disabled=false;tlText(b,"Add");}
+  const n=C.map(tlName).join(" or ");
+  toast(there.length?`Saved for ${C.map(tlName).join(" and ")}. ${there.join(" and ")} ${there.length>1?"are":"is"} already there, so you'll hear the next time`:`Telegram when the Brain of ${n} (${f} trend) ${op==="up"?"rises":"falls"} to ${sgn(Math.round(v))}`);
+}
+for(const i of["alBrain","brAlerts","brMk"])tlE(i).addEventListener("click",e=>{
+  let t;const q=s=>e.target.closest(s);
+  if(t=q("[data-am]")){tlAlC=t.dataset.am;tlAlDraw();return;}
+  if(t=q("[data-bx]")){const a=(tlBa||[]).find(r=>r.id===t.dataset.bx);if(a)brAlerts("DELETE","?id="+encodeURIComponent(a.id)).then(d=>{if(d)toast("Brain alert deleted","Undo",()=>brAlerts("POST","",{coin:a.coin,op:a.op,value:a.value,tf:a.tf||"4h"}));});return;}
+  if(t=q("[data-ago]")){const back=t.closest(".pop").id,was=tlBack;TLGO[t.dataset.ago]();tlBack=back;tlBackTo=was;tlNow();}
+});
+{const p=renderHealth;renderHealth=function(){tlAlDraw();tlAlLoad(true);return p();};}
+{const p=updWhAlertBtn;updWhAlertBtn=function(c){p(c);if(c&&!c.error){tlAlS.wa++;tlWa=c;tlAlDraw();tlSoon();}};}
+{const p=setCoin;setCoin=function(c){tlAlC=null;p(c);if(tlAlOpen())tlAlDraw();};}
+{const p=tlLoad;tlLoad=function(){p();tlAlLoad();if(brIsOpen()&&brTab==="al"&&!document.hidden)TLM2.forEach(c=>{if(c!==coin)tlPull("br",c,60,`/api/brain?coin=${encodeURIComponent(c)}&tf=${brTf}`);});};}
+{const p=tlNow;tlNow=function(){p();if(tlReady&&tlAlOpen())tlAlDraw();};}
 
 init();tlInit();
 </script>
