@@ -6144,11 +6144,13 @@ async def weekly_loop(app):
 
 
 async def api_weekly(request):
-    """GET -> {n, i, edition}; ?i=0 is the oldest, without it the newest."""
+    """GET -> {n, i, edition, ahead}; ?i=0 is the oldest, without it the newest. ahead = the dates of
+    the next 60 days, for the first screen."""
     n = len(WEEKLY)
     i = _f(request.query.get("i"))
     i = n - 1 if i is None else int(max(0, min(n - 1, i)))
-    return web.json_response({"n": n, "i": i, "edition": WEEKLY[i] if n else None})
+    return web.json_response({"n": n, "i": i, "edition": WEEKLY[i] if n else None,
+                              "ahead": _week_dates(_utc_now().date() - dt.timedelta(days=1), 60)})
 
 
 # ---------- download of the saved data ----------
