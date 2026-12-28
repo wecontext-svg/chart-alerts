@@ -12,7 +12,7 @@ always-on host it alerts 24/7 whether or not the chart tab is open.
 Run:  TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... python3 server.py
 Open: http://127.0.0.1:8000
 """
-import asyncio, bisect, collections, gzip, hashlib, hmac, html, json, math, os, re, shutil, ssl, statistics, tarfile, threading, time
+import asyncio, bisect, collections, functools, gzip, hashlib, hmac, html, json, math, os, re, shutil, ssl, statistics, tarfile, threading, time
 import datetime as dt
 from pathlib import Path
 from urllib.parse import quote
@@ -1863,6 +1863,19 @@ async def get_candles(session, coin, interval, live=True, background=False):
     return candles
 
 
+CANDLES_LATE = 600  # seconds after a close in which a new candle may still be missing
+
+
+def candles_old_since(coin, interval):
+    """When the newest finished candle closed, if a newer one should be there by now
+    but Hyperliquid doesn't send it; None when the candles are up to date."""
+    ent, now, tf = _candles_cache.get((coin, interval)), time.time(), _TF_SEC[interval]
+    if not ent or now % tf < CANDLES_LATE or ent[0] >= now - now % tf - 3:
+        return None
+    done = closed_only(ent[1])
+    return done[-1]["t"] // 1000 + tf if done else None
+
+
 def closed_only(candles):
     return [c for c in candles if c.get("done")]
 
@@ -2822,13 +2835,15 @@ async def option_history_loop(app):
 # ---------- 🧠 Brain: every tool on the chart in one reading ----------
 # -100..+100: do the tools favour buying here? It follows the owner's method,
 # which buys when the 4h trend turns DOWN, so a fresh 4h downtrend adds points.
-# Weights are a judgement in the owner's order of importance, not a fitted or
-# tested model: walls, fills and whales have no past data to test on. SPX and
-# NDX readings are saved so that it can be tested later.
-BRAIN_W0 = {"trend": 40, "options": 40, "walls": 5, "fills": 5, "whales": 5,
+# Weights are a judgement in the owner's order of importance, not a fitted model.
+# The ones below were chosen by the owner on 27 December 2026, after every tool with
+# past data was tested on SPX and NDX from 2005 on (BRAIN_PAST in index.html has the
+# results): options showed no lead, Bounce a small one, sessions none before 2018.
+# Later that day Bounce showed no effect on six other stock indexes (2005 to 2020), so
+# the owner moved its 20 points to options. It is still shown, saved and judged.
+BRAIN_W0 = {"trend": 40, "options": 45, "walls": 5, "fills": 5, "whales": 5,
             "action": 0,  # price action is on trial: shown, saved and judged, no points yet
-            "bounce": 0,  # tested on past prices; the owner decides its points
-            "sessions": 5}  # helped since 2018, not in 1999-2017, so only a small say
+            "bounce": 0, "sessions": 0}
 
 
 def _brain_points_ok(p):
@@ -2843,6 +2858,20 @@ def _brain_points_fill(p):
 
 
 # The points in use: the owner's own from the Brain's Points tab, else the ones above.
+# The new points above replace saved ones once; the page offers the earlier ones back.
+if SETTINGS.get("brain_points_set") != 4:
+    _before = _brain_points_fill(SETTINGS.pop("brain_points", None)) or {
+        "trend": 40, "walls": 5, "fills": 5, "whales": 5, "action": 0,
+        # the starting points of the version that ran before
+        **({"options": 25, "bounce": 20, "sessions": 0} if SETTINGS.get("brain_points_set") == 3
+           else {"options": 40, "bounce": 0, "sessions": 5})}
+    if _brain_points_ok(_before) and _before != BRAIN_W0:
+        SETTINGS["brain_points_before"] = _before
+    SETTINGS["brain_points_set"] = 4
+    try:
+        save_settings()
+    except OSError as e:  # the app must start all the same
+        print("settings not saved", e)
 _own_points = _brain_points_fill(SETTINGS.get("brain_points"))
 BRAIN_W = {k: (_own_points if _brain_points_ok(_own_points) else BRAIN_W0)[k] for k in BRAIN_W0}
 
@@ -2861,8 +2890,10 @@ def _brain_rules():
 BRAIN_TFS = ("4h", "1h")  # timeframes the trend part can use; the first is the default
 # Raised when readings change their meaning. Version 2: a downtrend counts fully as
 # long as it lasts, NDX without QQQ, price action from 5m only, the target of an open
-# trade stays locked. Readings from before are shown but no longer used to judge tools.
-BRAIN_VERSION = 2
+# trade stays locked. Version 3: a downtrend counts fully from its first candle, every
+# downtrend has its own old high, US holidays don't count in Bounce. Readings from
+# before are shown but no longer used to judge tools.
+BRAIN_VERSION = 3
 BRAIN_FILE = STATE_DIR / "brain.json"
 BRAIN_RULES = _brain_rules()  # saved with every reading
 BRAIN_KEEP_DAYS = 365
@@ -2901,11 +2932,70 @@ def _down_start(candles, ema_len=50, lookback=50, thresh=0.70):
     return now, i
 
 
+_us_holidays_memo = {}  # year -> its days
+
+
+def _us_holidays(y):
+    """Days on which the New York stock market stays closed, by its fixed rules."""
+    if y not in _us_holidays_memo:
+        def nth(m, wd, n):  # the n-th weekday of a month, or the last one
+            d = dt.date(y, m, 1)
+            d += dt.timedelta(days=(wd - d.weekday()) % 7 + 7 * (n - 1 if n else 4))
+            return d if d.month == m else d - dt.timedelta(days=7)
+
+        def near(m, d):  # on a weekend it moves to the Friday or Monday beside it
+            d = dt.date(y, m, d)
+            return d + dt.timedelta(days={5: -1, 6: 1}.get(d.weekday(), 0))
+        a, b, c = y % 19, y // 100, y % 100  # Easter Sunday
+        h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+        k = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+        m = (a + 11 * h + 22 * k) // 451
+        easter = dt.date(y, (h + k - 7 * m + 114) // 31, (h + k - 7 * m + 114) % 31 + 1)
+        days = {nth(1, 0, 3), nth(2, 0, 3), easter - dt.timedelta(days=2), nth(5, 0, 0),
+                near(7, 4), nth(9, 0, 1), nth(11, 3, 4), near(12, 25)}
+        new_year = dt.date(y, 1, 1)
+        if new_year.weekday() != 5:  # a Saturday New Year is not moved to the old year
+            days.add(near(1, 1))
+        if y >= 2022:
+            days.add(near(6, 19))
+        _us_holidays_memo[y] = frozenset(days)
+    return _us_holidays_memo[y]
+
+
+def _weekend_break(t):
+    """The weekend break of the index futures: Friday 20:00 to Sunday 20:00 UTC."""
+    now = dt.datetime.fromtimestamp(t, dt.timezone.utc)
+    return now.weekday() == 5 or (now.weekday() == 6 and now.hour < 20) or (now.weekday() == 4 and now.hour >= 20)
+
+
+def _holiday_break(t):
+    """US holidays, New York time: from 18:00 the evening before to 18:00 on the day.
+    On 24 December, 3 July and the day after Thanksgiving it closes at 13:15."""
+    ny = _new_york(dt.datetime.fromtimestamp(t, dt.timezone.utc))
+    d, day = ny.date(), dt.timedelta(days=1)
+    if d in _us_holidays(d.year):
+        return ny.hour < 18
+    if (d.month, d.day) in ((12, 24), (7, 3)) or (d.month == 11 and d.weekday() == 4 and d - day in _us_holidays(d.year)):
+        return ny.hour * 60 + ny.minute >= 13 * 60 + 15
+    return ny.hour >= 18 and d + day in _us_holidays((d + day).year)
+
+
+def _quiet_time(t):
+    """True while SPX and NDX barely move because their futures market is closed."""
+    return _weekend_break(t) or _holiday_break(t)
+
+
+def _open_day(c):
+    """False for daily candles of weekends and US holidays."""
+    d = dt.datetime.fromtimestamp(c["t"] / 1000, dt.timezone.utc).date()
+    return d.weekday() < 5 and d not in _us_holidays(d.year)
+
+
 def _day_range(coin, d1):
-    """Average range of the last 14 finished days, in price; None if too few.
-    Stocks and indexes barely move at the weekend, so those days don't count."""
+    """Average range of the last 14 finished days, in price; None if too few. Stocks
+    and indexes barely move at the weekend and on US holidays, so those don't count."""
     if coin.startswith("xyz:"):
-        d1 = [c for c in d1 if dt.datetime.fromtimestamp(c["t"] / 1000, dt.timezone.utc).weekday() < 5]
+        d1 = [c for c in d1 if _open_day(c)]
     d1 = d1[-15:]
     if len(d1) < 15:
         return None
@@ -2954,7 +3044,7 @@ def _down_count(cs, ema_len=50, lookback=50, thresh=0.70):
     return sum(below[-lookback:]), math.floor(lookback * thresh + 1e-9) + 1, sum(below[-lookback - 6:-6])
 
 
-async def _brain_trend(session, coin, px, d1, tf):
+async def _brain_trend(session, coin, px, tf):
     cs = closed_only(await get_candles(session, coin, tf, live=False))
     if not cs:  # unknown, not "no trend": the missing points could fire an alert
         raise RuntimeError(f"no {tf} candles")
@@ -2969,11 +3059,9 @@ async def _brain_trend(session, coin, px, d1, tf):
     days = (time.time() - (cs[i]["t"] / 1000 + _TF_SEC[tf])) / 86400
     move = (px - start) / start * 100
     ago = f"{days * 24:.0f}h" if days < 2 else f"{days:.0f} days"
-    txt = f"{tf} downtrend started {ago} ago at {_px_text(start)}, price {move:+.1f}% since"
-    rng = _start_range(coin, d1, cs[i]["t"] + _TF_SEC[tf] * 1000)
-    if rng and px <= start - rng:
-        return 1.0, txt + ", a full average day's range lower"
-    return 0.6, txt
+    # Full from the first candle: on 392 downtrends of 2005 to 2026, waiting for a price
+    # one average day's range lower earned less than buying at the start.
+    return 1.0, f"{tf} downtrend started {ago} ago at {_px_text(start)}, price {move:+.1f}% since"
 
 
 ACTION_HOURS = 4
@@ -3041,7 +3129,7 @@ BOUNCE = {  # reading: (weight, values, their rank)
 
 
 def _bounce_score(cs):
-    """About -3..+3 (1 = high) from finished 4h candles without the weekend, or None."""
+    """About -3..+3 (1 = high) from finished 4h candles without weekends and holidays, or None."""
     if len(cs) < 60:
         return None
     c, h = [x["c"] for x in cs], [x["h"] for x in cs]
@@ -3069,9 +3157,9 @@ def _bounce_score(cs):
 
 
 def _weekday_4h(c):
-    """False for candles that lie in the weekend break of the index futures."""
-    t = dt.datetime.fromtimestamp(c["t"] / 1000, dt.timezone.utc)
-    return not (t.weekday() == 5 or (t.weekday() == 6 and t.hour < 20) or (t.weekday() == 4 and t.hour >= 20))
+    """False for candles that start in the weekend break of the index futures or lie
+    mostly in a US holiday."""
+    return not (_weekend_break(c["t"] / 1000) or _holiday_break(c["t"] / 1000 + 7200))
 
 
 # How deep past drops went in the 5 trading days after the setup below, as the
@@ -3136,7 +3224,7 @@ async def _brain_bounce(session, coin):
     if s is None:
         return None, "not enough 4h candles yet"
     top = max(c["h"] for c in cs[-10:])
-    say = ("sharp drop: the next 24 hours were slightly better than normal on average, which can be luck" if s >= 1
+    say = ("sharp drop: in the past the next days were slightly better than normal on average" if s >= 1
            else "some drop, no clear effect on the next 24 hours" if s >= 0.4
            else "stretched up or drifting: no bounce to expect" if s <= -1 else "nothing special")
     return _clip(s / 2), (f"{say} · last 4h close {(cs[-1]['c'] / top - 1) * 100:+.1f}% from the high of the "
@@ -3306,12 +3394,38 @@ _BRAIN_COL = {"trend": 2, "options": 3, "walls": 4, "fills": 5, "whales": 6, "tr
 _brain_learned = {}   # tool -> {"days", "eff", "mean": {coin: its usual reading}}
 
 
+@functools.lru_cache(maxsize=40000)
+def _quiet_hour(h):
+    return _quiet_time(h * 3600 + 1800)
+
+
+def _mostly_quiet(coin, t, hours):
+    """True when the market of a stock or index is open less than a quarter of the
+    `hours` after t. Price hardly moves then, so nothing can be judged by it."""
+    h = int(t // 3600)
+    return coin.startswith("xyz:") and sum(_quiet_hour(h + k) for k in range(hours)) > hours * 0.75
+
+
+def _solve(a, b):
+    """x of a·x = b for a small matrix that is never singular (see _brain_learn)."""
+    n, m = len(b), [[*row, v] for row, v in zip(a, b)]
+    for i in range(n):
+        p = max(range(i, n), key=lambda r: abs(m[r][i]))
+        m[i], m[p] = m[p], m[i]
+        for r in range(n):
+            if r != i:
+                f = m[r][i] / m[i][i]
+                m[r] = [x - f * y for x, y in zip(m[r], m[i])]
+    return [m[i][n] / m[i][i] for i in range(n)]
+
+
 def _brain_learn(history):
     """For each tool: how far price moved in the next 24 hours (in usual daily
     moves) when the reading was above or below its usual value. The markets move
     together and hours overlap, so one day counts as one case. An effect is used
     only after BRAIN_LEARN_DAYS and when luck is unlikely (BRAIN_LEARN_Z), and then
-    smaller than measured."""
+    smaller than measured. Tools that pass are measured once more together, so that
+    two that say the same thing share one effect instead of counting twice."""
     hours = {}
     for coin in OPT_DAILY:
         h = {}
@@ -3324,7 +3438,7 @@ def _brain_learn(history):
         days, means, used = set(), {}, 0
         for coin, h in hours.items():
             pts = [(r[col], math.log(h[t + 24][7] / r[7]), t // 24) for t, r in h.items()
-                   if len(r) > col and r[col] is not None and t + 24 in h]
+                   if len(r) > col and r[col] is not None and t + 24 in h and not _mostly_quiet(coin, t * 3600, 24)]
             days |= {d for _, _, d in pts}
             if len(pts) < 48:
                 continue
@@ -3340,20 +3454,49 @@ def _brain_learn(history):
         if len(days) >= BRAIN_LEARN_DAYS and sxx > 1e-9 and abs(sxy) / math.sqrt(sxx * same) >= BRAIN_LEARN_Z:
             eff = sxy / (sxx + same / 0.15 ** 2)
         out[tool] = {"days": len(days), "eff": eff, "mean": means}
+
+    def together(tools):
+        sxx, sxy, used = [[0.0] * len(tools) for _ in tools], [0.0] * len(tools), 0
+        for coin, h in hours.items():
+            pts = [(r, math.log(h[t + 24][7] / r[7])) for t, r in h.items()
+                   if t + 24 in h and not _mostly_quiet(coin, t * 3600, 24)]
+            sd = statistics.pstdev(y for _, y in pts) if len(pts) >= 48 else 0
+            if not sd:
+                continue
+            used, my = used + 1, statistics.fmean(y for _, y in pts)
+            for r, y in pts:  # a missing reading counts as the usual one
+                v = [r[c] - out[k]["mean"][coin] if len(r) > c and r[c] is not None and coin in out[k]["mean"] else 0.0
+                     for k, c in ((k, _BRAIN_COL[k]) for k in tools)]
+                for i, a in enumerate(v):
+                    sxy[i] += a * (y - my) / sd
+                    for j, b in enumerate(v):
+                        sxx[i][j] += a * b
+        for i in range(len(tools)):
+            sxx[i][i] += 24 * used / 0.15 ** 2
+        return dict(zip(tools, _solve(sxx, sxy)))
+    on = [k for k in out if out[k]["eff"]]
+    # the 4h and the 1h trend are never used at the same time
+    sets = {tf: [k for k in on if k != other] for tf, other in (("trend", "trend1h"), ("trend1h", "trend"))}
+    eff = {tf: together(ks) if len(ks) > 1 else {k: out[k]["eff"] for k in ks} for tf, ks in sets.items()}
+    for k in on:
+        out[k]["eff"] = eff["trend1h" if k == "trend1h" else "trend"][k]
     return out
 
 
 def _brain_target(coin, cs):
-    """(old high of the open ticket, True) while there is one: it stays the same until
-    it is reached, also after the downtrend. Else (highest price of the 10 days before
-    the drop, True) in a downtrend, or (highest price of the last 10 days, False).
-    None if unknown."""
-    ticket = open_ticket(coin)
-    if ticket:
-        return ticket["target"], True
+    """(old high of the newest 4h downtrend, True): the highest price of the 10 days
+    before it. It stays the same until price is back there, also when the downtrend is
+    over. Without one that is open: (highest price of the 10 days before the running
+    downtrend, True) or (highest price of the last 10 days, False). None if unknown."""
     state, i = _down_start(cs)
     if state is None:
         return None
+    ticket, step = open_ticket(coin), cs[1]["t"] - cs[0]["t"]
+    # A downtrend that has just started gets its ticket within minutes.
+    new = state == "down" and step == _TF_SEC["4h"] * 1000 \
+        and (cs[i]["t"] + step) // 1000 > TICKETS["seen"].get(coin, [0])[0]
+    if ticket and not new:
+        return ticket["target"], True
     end = i if state == "down" else len(cs) - 1
     since = cs[end]["t"] - 10 * 86400 * 1000
     return max(c["h"] for c in cs[:end + 1] if c["t"] >= since), state == "down"
@@ -3370,9 +3513,10 @@ def _drop_chance(iv, days=7, step=DROP_STEP):
 
 
 async def _brain_odds(coin, px, target, readings):
-    """{target, drop, add, p14, p30, p90, low, rise, tools} or None when it can't be
-    worked out. drop: the target is the high before a drop. add is the chance of DROP_STEP
-    lower within a week; rise and tools say how many points of p30 came from what."""
+    """{target, drop, add, p14, p30, p90, low, rise, tools, older} or None when it can't
+    be worked out. drop: the target is the high before a drop. add is the chance of DROP_STEP
+    lower within a week; rise and tools say how many points of p30 came from what; older =
+    [[start, old high, p14, p30], ...] of earlier downtrends that price isn't back from."""
     if coin not in OPT_DAILY or not target or (await get_option_levels_cached(coin)).get("error"):
         return None
     sym = _opt_symbol(coin)
@@ -3383,7 +3527,9 @@ async def _brain_odds(coin, px, target, readings):
     if not iv:
         return None
     out = {"target": level, "drop": drop, "iv": round(iv, 4), "add": round(_drop_chance(iv), 3),
-           "low": px * math.exp(-1.2816 * iv * math.sqrt(30 / 365))}  # touched 1 time in 5
+           "low": px * math.exp(-1.2816 * iv * math.sqrt(30 / 365)),  # touched 1 time in 5
+           "older": [[k["start"], k["target"], *(round(_touch_chance(px, k["target"], iv, d), 3) for d in (14, 30))]
+                     for k in open_tickets(coin) if k["target"] > max(px, level * 1.0005)]}
     if level <= px * 1.003:
         return out
     tilt = {}
@@ -3406,8 +3552,10 @@ async def _brain_odds(coin, px, target, readings):
                   for k, t in tilt.items()]}
 
 
-# Quick, normal or slow: how long trades took from the start of a 4h downtrend
-# back to the old high, by the 2-week chance at the start (see PAST_TICKETS).
+# Quick, normal or slow: how long trades took from the start of a 4h downtrend back to the
+# real top, by the 2-week chance at the start (see PAST_TICKETS). Until 28 Dec 2026 it was
+# about the old high, the top of the 10 days before. On 399 downtrends since 2005 the word
+# for the real top put two trades in the right order a little more often, 66 instead of 63 of 100.
 def trade_speed(p14):
     """From the rounded chance, so the word always fits the percentage shown."""
     if p14 is None:
@@ -3416,13 +3564,20 @@ def trade_speed(p14):
     return "quick" if pct > 50 else "slow" if pct < 25 else "normal"
 
 
-_trips = {}  # coin -> {t, px, drop, target, p14, speed, add, add_px}, from the 4h trend
+_trips = {}  # coin -> {t, px, drop, target, p14, speed, start, said, top, ptop, add, add_px}, from the 4h trend
 
 
-def _trip(px, odds):
-    p14 = odds.get("p14") if odds["drop"] else None
+def _trip(coin, px, odds):
+    """The word belongs to the downtrend: it is the one from its start, when known. top is the
+    real top when it is above the old high, ptop the chance to get there within 2 weeks."""
+    p14, k = odds.get("p14") if odds["drop"] else None, open_ticket(coin)
+    k = k if k and k["target"] == odds["target"] else None
+    said, top = k and k["p14"], k and k.get("top")
+    ptop = None if p14 is None else round(_touch_chance(px, top[0], odds["iv"], 14), 3) if top else p14
     return {"t": int(time.time()), "px": px, "drop": odds["drop"], "target": odds["target"], "p14": p14,
-            "speed": trade_speed(p14), "add": odds["add"], "add_px": px * (1 - DROP_STEP)}
+            "speed": p14 if p14 is None else k and _ticket_speed(k) or trade_speed(ptop),
+            "start": k["start"] if said is not None else None, "said": said, "top": top and top[0], "ptop": ptop,
+            "add": odds["add"], "add_px": px * (1 - DROP_STEP)}
 
 
 def _pct(p):
@@ -3498,7 +3653,7 @@ async def compute_brain(session, coin):
     trend, odds, level, count, depth = {}, {}, {}, {}, None
     for tf in BRAIN_TFS:
         try:
-            trend[tf] = await _brain_trend(session, coin, px, d1, tf)
+            trend[tf] = await _brain_trend(session, coin, px, tf)
             cs = closed_only(await get_candles(session, coin, tf, live=False))
             level[tf] = _brain_level(coin, cs, d1, px)
             count[tf] = None if _down_start(cs)[0] == "down" else _down_count(cs)
@@ -3511,11 +3666,12 @@ async def compute_brain(session, coin):
         except Exception as e:
             print("brain trend error", coin, tf, e)  # the other timeframe still works
     if odds.get("4h"):
-        _trips[coin] = _trip(px, odds["4h"])
+        _trips[coin] = _trip(coin, px, odds["4h"])
     else:
         _trips.pop(coin, None)
     return {"t": int(time.time()), "px": px, "trend": trend, "odds": odds, "level": level, "depth": depth, "count": count, "pain": pain,
-            "rest": rest, "action": act_saved}
+            "rest": rest, "action": act_saved,
+            "old": {tf: min((t for t in (candles_old_since(coin, x) for x in {tf, "4h", "1d"}) if t), default=None) for tf in BRAIN_TFS}}
 
 
 def _bounce_of(r):
@@ -3550,6 +3706,7 @@ def _brain_view(coin, base, tf):
             "setup": setup, "parts": parts, "odds": base["odds"].get(tf),
             "level": base["level"].get(tf), "depth": base["depth"], "action": base["action"],
             "count": base["count"].get(tf),
+            "old": base["old"][tf],  # set when Hyperliquid stopped sending candles
             # SPX and NDX side by side; brain_loop refreshes both every 5 minutes
             "sessions": _session_latest(coin), "trips": {c: v for c, v in _trips.items() if v["t"] > time.time() - 900}}
 
@@ -3643,6 +3800,8 @@ async def brain_alert_loop(app):
                 before, fresh = [a["armed"] for a in SETTINGS["brain_alerts"]], False
                 for a in SETTINGS["brain_alerts"]:
                     r = views.get(_brain_tf(a.get("tf"))) if a["coin"] == coin else None
+                    if r and r["old"]:  # made with old candles: no message
+                        r = None
                     if r and a.get("rules") != BRAIN_VERSION:
                         # new rules moved the number, not the market: wait for the next time
                         a["rules"], a["armed"] = BRAIN_VERSION, not _brain_alert_past(a, r["score"])
@@ -3726,6 +3885,8 @@ async def depth_alert_loop(app):
                 continue
             try:
                 r = await brain_now(app["session"], coin, max_age=20)
+                if r["old"]:
+                    continue
                 new = _depth_new(coin, r["depth"])
                 if new:
                     save_settings()
@@ -3788,7 +3949,7 @@ async def api_brain_points(request):
                 except Exception as e:
                     print("brain points error", a["coin"], type(e).__name__, e)
             save_settings()
-    return web.json_response({"points": BRAIN_W, "default": BRAIN_W0})
+    return web.json_response({"points": BRAIN_W, "default": BRAIN_W0, "before": SETTINGS.get("brain_points_before")})
 
 
 def _brain_rows(coin, tf):
@@ -3799,6 +3960,8 @@ def _brain_rows(coin, tf):
         if tf == "1h" and (len(r) < 9 or r[8] is None):
             continue
         five = [r[8] if tf == "1h" else r[2], *r[3:7]]
+        if (five[0] or 0) >= 0.6:  # until version 3 a downtrend had 0.6 until price was lower
+            five[0] = 1.0
         pts = [_brain_pts(k, v) for k, v in zip(BRAIN_W, [*five, _action_of(r), _bounce_of(r), _sessions_of(r)])]
         pain = r[20] if len(r) > 20 else None
         walls = None if pain is None or r[3] is None else round(r[3] - pain, 2)
@@ -3983,15 +4146,16 @@ BRAIN_SCORE_MIN = 20   # separate cases needed before a tool gets a verdict
 BRAIN_SCORE_Z = 2.5    # strict, because a dozen verdicts are given at once
 
 
-def _brain_scorecard(rows, hours):
+def _brain_scorecard(coin, rows, hours):
     """How often price went the way each tool said, `hours` later, next to how
     often it goes that way anyway. One reading an hour; readings closer together
-    than `hours` (and at most one a day) aren't separate cases."""
+    than `hours` (and at most one a day) aren't separate cases. Readings before a
+    weekend or holiday, when price hardly moves, are left out."""
     times, seen, use = [r[0] for r in rows], set(), []
     for i, r in enumerate(rows):
         if r[0] // 3600 not in seen:
             seen.add(r[0] // 3600)
-            m = _move_after(times, rows, i, hours)
+            m = None if _mostly_quiet(coin, r[0], hours) else _move_after(times, rows, i, hours)
             if m is not None:
                 use.append((r, m))
     out = {"readings": len(use), "days": len({r[0] // 86400 for r, _ in use}), "need": BRAIN_SCORE_MIN, "tools": []}
@@ -4028,7 +4192,7 @@ async def api_brain_score(request):
     rows = await asyncio.to_thread(_brain_rows, request.query.get("coin", ""), _brain_tf(request.query.get("tf")))
     rows = [r for r in rows if r[0] >= SETTINGS.get("brain_rules_at", 0)]
     h = {"4": 4, "168": 168}.get(request.query.get("h"), 24)
-    out = await asyncio.to_thread(_brain_scorecard, rows, h)
+    out = await asyncio.to_thread(_brain_scorecard, request.query.get("coin", ""), rows, h)
     times = [r[0] for r in rows]
     old = [r for r in rows if r[4] is not None and r[0] <= time.time() - 30 * 86400]
     if old:
@@ -4083,6 +4247,9 @@ async def brain_loop(app):
                 for tf in (*BRAIN_TFS, "1d"):
                     await get_candles(app["session"], coin, tf, live=False, background=True)
                 r = await brain_now(app["session"], coin, max_age=20)
+                if r["old"]:
+                    print("brain_loop: old candles, not saved", coin)
+                    continue
                 try:
                     r1 = await brain_now(app["session"], coin, max_age=20, tf="1h")
                 except Exception:
@@ -4113,135 +4280,574 @@ async def brain_loop(app):
         await asyncio.sleep(BRAIN_EVERY)
 
 
-# ---------- 🎫 Downtrend tickets: one record per trade of the owner's plan ----------
-# At the start of a 4h downtrend on SPX and NDX the Brain's reading is written down and
-# never changed. One trade per market at a time, like the past ones: a downtrend that
-# starts while the last ticket is open is a chance to add, so it is noted in that ticket. The result is filled in as it happens: days back to the old
+# ---------- 🎫 Downtrend tickets: one record per 4h downtrend ----------
+# At the start of every 4h downtrend on SPX and NDX the Brain's reading is written down
+# and never changed. Each has its own old high, also when it starts while price isn't back
+# from an earlier one. The result is filled in as it happens: days back to the old
 # high, buys with an add every DROP_STEP lower, lowest price. A ticket is
-#   {id, coin, start, price, target, p14, add, buys, low, add_at, end, upto, past, hl, read, more}
+#   {id, coin, start, price, target, p14, add, buys, low, add_at, end, upto, past, hl, read,
+#    iv, top, top_end, low_at, over, half, plan}
 # start = close of the 4h candle that started it, price = that close, target = highest
 # price of the 10 days before, p14 = chance to be back within 2 weeks, add = chance of
 # DROP_STEP lower within a week, buys = with the first one, add_at/end = time of the
 # first add and of the return, upto = last candle counted, hl = prices are Hyperliquid's,
 # read = {t, px, score, label, parts: [[tool, reading, points, words]], split: walls and
-# max pain apart, points, rules}, more = [[start, price, Brain number or None], ...] of the
-# later downtrends in it.
-# p14, add and read are None when the app wasn't running at the start.
+# max pain apart, points, rules}.
+# p14, add, iv and read are None when the app wasn't running at the start.
+# The rest are the steps of the fall, times that stay None until it happened: low_at = the
+# lowest price so far, over = the 4h downtrend ended, half = half of the way from the lowest
+# price to the old high was done, plan = the planned profit was there (_plan_price). A new low
+# undoes half, a new buy undoes plan. plan1 = the planned profit was there for the first time,
+# which stays; without a lower buy it is the old high itself. top = [price, time] of the real top when it is over
+# 0.3% above the old high, else None; top_end = price was back there. iv = option volatility
+# at the start. The word quick, normal or slow is about the real top (_ticket_speed).
 TICKETS_FILE = STATE_DIR / "tickets.json"
 TICKET_EVERY = 300
 TICKET_LATE = 4 * 3600   # later than this, the tools no longer show the start
-# Real past downtrends, one open trade per market at a time: index prices from
-# 1-minute files (2018 to August 2024), then ES and NQ futures. Chances from VIX and
-# VXN of the day before. The last two were open, so they continue on Hyperliquid prices.
-# (market, start, price, target, p14, add, buys, low, days to the first add, days to the target)
+TICKETS_V = 3
+PAST_UNTIL = 1798358400   # 27 December 2026, 08:00 UTC: the past ones end here
+PAST_HL = 1790812800      # from October 2026 on they are Hyperliquid's own candles
+# Every 4h downtrend since 2005 with its old high and the steps of its fall, made with
+# _ticket_follow and _real_top: index prices from 1-minute files to July 2024, then ES and NQ
+# futures, then Hyperliquid. Volatility from VIX and VXN of the day before. PAST_GAPS are
+# missing: the files begin in January 2005 and have errors from February to August 2023.
+# (market, start, price, target, volatility, buys, lowest price, then days from the start to: the
+# first add, the target, the lowest price, the end of the downtrend, the way half back, the
+# planned profit and its first time; then the real top if it is higher, its days before the
+# start, days to it)
+PAST_GAPS = (("2005-01-01", "2005-01-19"), ("2023-02-10", "2023-09-01"))
 PAST_TICKETS = (
-    ('S', 1517774400, 2742.25, 2878.25, 0.089, 0.198, 4, 2529.0, 0.83, 203.0),
-    ('N', 1517875200, 6311.25, 7046.85, 0.002, 0.313, 1, 6164.25, None, 31.5),
-    ('N', 1524830400, 6654.73, 6866.35, 0.382, 0.306, 1, 6537.98, None, 12.17),
-    ('N', 1530057600, 7096.48, 7357.25, 0.347, 0.342, 1, 6956.0, None, 15.5),
-    ('N', 1533196800, 7221.23, 7529.0, 0.199, 0.26, 1, 7214.0, None, 25.0),
-    ('S', 1536552000, 2881.25, 2912.25, 0.672, 0.134, 1, 2867.25, None, 4.0),
-    ('N', 1536595200, 7454.98, 7693.23, 0.366, 0.292, 1, 7394.0, None, 20.17),
-    ('S', 1539100800, 2885.88, 2944.38, 0.445, 0.155, 9, 2314.77, 1.0, 201.83),
-    ('N', 1539100800, 7394.5, 7728.25, 0.255, 0.348, 10, 5801.96, 0.83, 195.5),
-    ('N', 1565064000, 7415.16, 8016.57, 0.102, 0.45, 1, 7349.96, None, 80.33),
-    ('S', 1565078400, 2858.37, 3025.77, 0.155, 0.364, 1, 2810.47, None, 80.17),
-    ('S', 1580385600, 3258.65, 3337.55, 0.381, 0.174, 1, 3213.95, None, 6.17),
-    ('S', 1582675200, 3150.55, 3396.86, 0.064, 0.373, 15, 2184.24, 1.0, 175.0),
-    ('N', 1582689600, 8795.32, 9751.57, 0.054, 0.502, 12, 6635.8, 1.33, 100.33),
-    ('N', 1599638400, 11238.79, 12465.0, 0.14, 0.611, 3, 10678.92, 2.33, 83.33),
-    ('S', 1599638400, 3363.34, 3587.65, 0.204, 0.478, 2, 3209.14, 12.0, 61.0),
-    ('N', 1610985600, 12818.59, 13127.09, 0.638, 0.475, 1, 12818.51, None, 1.83),
-    ('N', 1614038400, 13331.17, 13904.9, 0.381, 0.452, 4, 12213.37, 0.33, 49.5),
-    ('S', 1614124800, 3874.8, 3963.6, 0.556, 0.342, 2, 3722.73, 8.67, 19.67),
-    ('S', 1616702400, 3914.94, 3988.1, 0.597, 0.293, 1, 3911.93, None, 5.83),
-    ('N', 1620187200, 13579.44, 14076.2, 0.422, 0.417, 2, 12922.02, 5.83, 40.5),
-    ('S', 1631520000, 4484.23, 4550.8, 0.672, 0.287, 2, 4270.43, 7.0, 38.33),
-    ('N', 1631664000, 15403.24, 15707.09, 0.608, 0.335, 3, 14380.82, 5.5, 41.5),
-    ('N', 1638158400, 16198.69, 16768.8, 0.483, 0.464, 18, 10431.57, 3.33, 750.17),
-    ('S', 1638259200, 4613.64, 4743.75, 0.461, 0.331, 2, 4493.93, 3.33, 16.0),
-    ('S', 1640030400, 4583.55, 4751.74, 0.309, 0.301, 1, 4575.63, None, 6.67),
-    ('S', 1641902400, 4691.6, 4817.0, 0.411, 0.25, 12, 3489.69, 7.17, 738.17),
-    ('N', 1704672000, 16288.91, 16943.01, 0.192, 0.224, 1, 16218.75, None, 10.5),
-    ('N', 1708473600, 17495.02, 18043.32, 0.347, 0.262, 1, 17313.76, None, 2.5),
-    ('N', 1712289600, 17941.37, 18391.88, 0.481, 0.296, 3, 16969.61, 12.5, 40.33),
-    ('N', 1717502400, 18536.79, 18911.36, 0.506, 0.217, 1, 18521.53, None, 1.0),
-    ('N', 1721390400, 19637.42, 20757.35, 0.135, 0.327, 6, 17234.8, 5.17, 110.17),
-    ('S', 1721793600, 5515.81, 5669.82, 0.262, 0.13, 4, 5089.61, 9.17, 55.33),
-    ('N', 1725868800, 18620.25, 19644.5, 0.229, 0.416, 1, 18497.25, None, 9.5),
-    ('S', 1725868800, 5454.0, 5666.25, 0.298, 0.319, 1, 5412.0, None, 8.33),
-    ('N', 1730808000, 20154.75, 20788.5, 0.458, 0.383, 1, 20107.5, None, 1.17),
-    ('N', 1732204800, 20708.5, 21268.5, 0.467, 0.318, 1, 20675.25, None, 12.33),
-    ('S', 1734451200, 6050.5, 6105.5, 0.718, 0.129, 2, 5800.75, 1.33, 9.17),
-    ('S', 1735819200, 5989.25, 6107.5, 0.499, 0.199, 2, 5809.0, 10.67, 20.0),
-    ('N', 1735819200, 21467.75, 22098.0, 0.409, 0.295, 2, 20696.25, 8.17, 42.5),
-    ('N', 1740628800, 21161.75, 22319.75, 0.164, 0.342, 10, 16460.0, 0.83, 117.17),
-    ('S', 1740643200, 5994.25, 6166.5, 0.369, 0.243, 9, 4832.0, 4.67, 119.0),
-    ('S', 1762732800, 6785.25, 6918.5, 0.54, 0.242, 2, 6525.0, 8.67, 32.0),
-    ('N', 1762747200, 25461.0, 26274.0, 0.464, 0.396, 3, 23904.5, 4.33, 79.17),
-    ('S', 1765987200, 6810.0, 6928.75, 0.531, 0.176, 1, 6741.25, None, 5.17),
-    ('S', 1767585600, 6907.5, 6994.0, 0.613, 0.124, 1, 6906.0, None, 2.5),
-    ('S', 1769011200, 6904.75, 7036.25, 0.571, 0.267, 1, 6837.25, None, 6.67),
-    ('N', 1770292800, 25028.25, 26349.0, 0.255, 0.423, 4, 22961.5, 0.5, 69.33),
-    ('S', 1770321600, 6834.5, 7043.0, 0.329, 0.231, 3, 6353.25, 31.17, 69.0),
-    ('S', 1781049600, 7378.75, 7632.25, 0.279, 0.238, 1, 7232.25, None, 5.67),
-    ('N', 1781121600, 28527.25, 30807.75, 0.135, 0.484, 1, 28265.75, None, 4.83),
-    ('N', 1782705600, 29594.25, 30968.0, 0.394, 0.499, 4, 27201.5, 18.17, 85.5),
-    ('S', 1784822400, 7438.25, 7632.0, 0.353, 0.18, 1, 7324.0, None, 11.17),
-    ('S', 1789358400, 7622.25, 7764.5, 0.486, 0.159, 1, 7575.0, None, 7.33),
-    ('N', 1792065600, 29617.0, 31366.0, 0.138, 0.359, 7, 24926.0, 7.33, None),
-    ('S', 1792483200, 7690.0, 7836.6, 0.526, 0.226, 5, 6856.8, 14.83, None),
+    ('N', 1109160000, 1495.2, 1561.8, 0.16667, 3, 1393.3, 28.17, 98.17, 65.17, 3.67, 79.17, 79.33, 79.33, None, None, None),
+    ('S', 1109160000, 1182.8, 1212.3, 0.1077, 1, 1182.6, None, 2.5, 0.17, None, 1.33, None, 2.5, None, None, None),
+    ('S', 1110931200, 1197.9, 1229.3, 0.10779, 3, 1133.2, 7.0, 120.5, 33.33, 16.67, 63.67, 51.67, 51.67, None, None, None),
+    ('N', 1110960000, 1507.8, 1553.9, 0.16386, 4, 1393.3, 6.67, 75.33, 44.33, 16.17, 58.33, 51.33, 51.33, None, None, None),
+    ('S', 1113624000, 1141, 1192.3, 0.14541, 1, 1133.2, None, 37.5, 2.17, 7.5, 9.5, None, 37.5, 1229.3, 39.5, 89.33),
+    ('N', 1113796800, 1401.8, 1505, 0.19167, 1, 1393.3, None, 30.67, 11.5, 15.67, 16.67, None, 30.67, None, None, None),
+    ('N', 1118376000, 1535.3, 1575.2, 0.13395, 3, 1456.9, 17.67, 34.5, 27.33, 8.33, 28.67, 28.0, 28.0, None, None, None),
+    ('N', 1120032000, 1507.2, 1550.7, 0.13018, 2, 1456.9, 8.17, 13.17, 8.17, 9.5, 8.5, 8.83, 8.83, None, None, None),
+    ('S', 1120233600, 1194.4, 1221.2, 0.09869, 1, 1167.8, None, 10.0, 5.83, 4.33, 6.17, None, 10.0, None, None, None),
+    ('S', 1120752000, 1191.5, 1207.6, 0.10057, 1, 1190.5, None, 1.17, 0.17, 0.67, 0.33, None, 1.17, 1221.2, 15.17, 4.0),
+    ('N', 1123732800, 1592, 1629.9, 0.13746, 2, 1515, 17.83, 85.5, 63.67, 21.67, 69.83, 26.5, 26.5, None, None, None),
+    ('S', 1124409600, 1220, 1243.6, 0.11, 1, 1193.2, None, 24.0, 10.0, 14.17, 12.83, None, 24.0, None, None, None),
+    ('N', 1127620800, 1574.1, 1606.5, 0.13298, 1, 1561, None, 7.83, 4.5, 6.0, 4.67, None, 7.83, 1620.2, 11.5, 39.5),
+    ('S', 1127707200, 1220.4, 1239.5, 0.10623, 2, 1168.3, 10.67, 52.67, 17.67, 4.83, 30.5, 37.67, 37.67, 1244.3, 14.33, 52.83),
+    ('N', 1128960000, 1554, 1619.8, 0.14579, 2, 1515, 3.17, 24.0, 3.17, 10.0, 9.17, 9.17, 9.17, None, None, None),
+    ('S', 1128960000, 1191.5, 1234.7, 0.11959, 1, 1168.3, None, 32.17, 3.17, 14.17, 15.0, None, 32.17, 1244.3, 28.83, 38.33),
+    ('N', 1135238400, 1669.9, 1713.2, 0.12254, 1, 1633.8, None, 15.33, 12.33, 3.17, 12.5, None, 15.33, None, None, None),
+    ('N', 1136217600, 1641.6, 1696.1, 0.12509, 1, 1633.8, None, 2.17, 1.0, None, 1.17, None, 2.17, 1717.7, 27.0, 4.0),
+    ('S', 1136217600, 1247.2, 1275.1, 0.09893, 1, 1246.2, None, 2.17, 1.0, None, 1.17, None, 2.17, None, None, None),
+    ('N', 1138017600, 1677.9, 1753.7, 0.17061, 6, 1445.5, 45.5, 288.17, 176.33, 5.83, 225.17, 220.17, 51.5, 1762.3, 11.83, 290.17),
+    ('S', 1138017600, 1262.6, 1290.8, 0.11934, 1, 1253, None, 29.0, 16.0, 5.33, 17.17, None, 29.0, 1296.1, 11.83, 35.17),
+    ('N', 1139328000, 1654.7, 1722, 0.15456, 1, 1617.3, None, 55.0, 30.33, 9.5, 35.17, None, 55.0, 1762.3, 27.0, 275.0),
+    ('S', 1139328000, 1259.5, 1288.3, 0.10689, 1, 1253, None, 9.33, 0.83, 5.0, 2.0, None, 9.33, None, None, None),
+    ('S', 1141833600, 1274.8, 1298.4, 0.10377, 1, 1268.1, None, 6.33, 0.17, 4.17, 2.17, None, 6.33, None, None, None),
+    ('N', 1142006400, 1655.4, 1707.7, 0.15605, 1, 1642, None, 11.17, 0.33, 6.17, 4.17, None, 11.17, None, None, None),
+    ('S', 1144944000, 1290.2, 1315.8, 0.10459, 1, 1279.9, None, 7.0, 4.17, None, 5.0, None, 7.0, None, None, None),
+    ('N', 1145232000, 1712.2, 1751.5, 0.14333, 7, 1445.5, 24.67, 204.67, 92.83, 3.67, 141.67, 137.67, 137.67, None, None, None),
+    ('N', 1146196800, 1709.7, 1742.2, 0.13342, 7, 1445.5, 13.5, 181.67, 81.67, 8.83, 126.5, 125.5, 125.5, 1751.5, 20.67, 193.5),
+    ('N', 1147780800, 1631.2, 1720.3, 0.15825, 5, 1445.5, 2.33, 149.5, 63.33, 11.67, 93.33, 92.33, 45.17, None, None, None),
+    ('S', 1147867200, 1293.4, 1326.5, 0.10943, 3, 1218.5, 1.33, 121.17, 28.17, 10.5, 43.33, 43.33, 43.33, None, None, None),
+    ('N', 1150041600, 1549.7, 1632.2, 0.20368, 3, 1445.5, 3.0, 96.0, 37.17, 6.33, 66.0, 66.0, 4.17, None, None, None),
+    ('S', 1150041600, 1250, 1292.4, 0.14852, 2, 1218.5, 3.0, 54.0, 3.0, 6.5, 4.17, 4.17, 4.17, None, None, None),
+    ('N', 1151438400, 1526.6, 1584.8, 0.18272, 1, 1519.4, None, 2.17, 0.83, None, 1.83, None, 2.17, 1613.3, 25.0, 77.0),
+    ('N', 1152619200, 1518.5, 1586.5, 0.18263, 2, 1445.5, 2.17, 51.17, 7.33, 14.33, 20.17, 35.33, 35.33, None, None, None),
+    ('S', 1152907200, 1235.4, 1281.2, 0.14582, 1, 1223.9, None, 18.83, 4.0, 10.17, 4.83, None, 18.83, None, None, None),
+    ('N', 1155470400, 1488.4, 1529.8, 0.17596, 1, 1488.4, None, 2.33, 0.0, None, 1.17, None, 2.33, None, None, None),
+    ('S', 1155628800, 1270.6, 1283.6, 0.11689, 1, 1269.1, None, 0.5, 0.17, 0.5, 0.33, None, 0.5, 1292.4, 10.83, 1.5),
+    ('S', 1158062400, 1298.1, 1315.3, 0.10648, 1, 1297.9, None, 1.17, 0.17, None, 0.33, None, 1.17, None, None, None),
+    ('N', 1162656000, 1705.5, 1746.3, 0.15114, 1, 1704.7, None, 3.0, 1.33, 2.33, 2.0, None, 3.0, None, None, None),
+    ('N', 1165161600, 1779.6, 1824.7, 0.14561, 1, 1767.1, None, 12.0, 5.0, 3.17, 5.17, None, 12.0, None, None, None),
+    ('N', 1166976000, 1745, 1825.7, 0.15088, 1, 1731.2, None, 18.0, 10.17, 10.33, 11.0, None, 18.0, None, None, None),
+    ('S', 1168056000, 1407, 1430.3, 0.09951, 1, 1403.6, None, 6.67, 4.33, 6.17, 4.83, None, 6.67, None, None, None),
+    ('N', 1169568000, 1781.8, 1853.4, 0.15482, 2, 1702.4, 37.0, 87.0, 40.67, 10.33, 56.83, 57.17, 57.17, None, None, None),
+    ('S', 1170144000, 1419.7, 1440.5, 0.09385, 1, 1419.7, None, 1.67, 0.0, 1.0, 1.5, None, 1.67, None, None, None),
+    ('S', 1172793600, 1403.3, 1461.7, 0.12967, 2, 1363.5, 4.0, 45.67, 12.83, 8.5, 18.83, 19.5, 19.5, None, None, None),
+    ('N', 1173009600, 1723.3, 1852.1, 0.20754, 1, 1702.4, None, 47.17, 0.83, 8.67, 17.0, None, 47.17, None, None, None),
+    ('N', 1175544000, 1775, 1804.9, 0.16, 1, 1773.5, None, 2.0, 0.17, None, 0.83, None, 2.0, 1812.7, 11.33, 3.0),
+    ('S', 1181620800, 1508.6, 1541.2, 0.12057, 1, 1479.7, None, 30.67, 15.5, 4.0, 16.67, None, 30.67, None, None, None),
+    ('N', 1181664000, 1901.3, 1937.4, 0.14289, 1, 1887.7, None, 3.0, 0.83, None, 1.17, None, 3.0, None, None, None),
+    ('S', 1182873600, 1505.2, 1540.4, 0.13648, 1, 1479.7, None, 16.17, 1.0, 7.17, 2.0, None, 16.17, None, None, None),
+    ('N', 1182960000, 1912.7, 1950.4, 0.17184, 1, 1912.7, None, 5.0, 0.0, 1.5, 0.17, None, 5.0, None, None, None),
+    ('S', 1185480000, 1484.7, 1555.7, 0.14836, 4, 1369.8, 5.33, 70.83, 21.0, 12.67, 21.83, 21.83, 13.0, None, None, None),
+    ('N', 1185782400, 1961.4, 2048, 0.20333, 4, 1805.2, 2.17, 51.33, 17.5, 9.33, 23.33, 22.33, 9.33, 2060.2, 10.67, 56.33),
+    ('N', 1187208000, 1866.4, 1994.7, 0.21904, 2, 1805.2, 1.0, 19.83, 1.0, 7.5, 5.83, 5.83, 5.83, 2060.2, 27.17, 39.83),
+    ('S', 1187236800, 1396.1, 1503.9, 0.25139, 1, 1369.8, None, 33.67, 0.67, 3.5, 1.5, None, 33.67, 1556.2, 30.67, 50.5),
+    ('S', 1192968000, 1498.3, 1578.5, 0.1882, 33, 666.3, 18.33, 1998.17, 502.5, 6.5, 793.83, 641.17, 40.17, None, None, None),
+    ('S', 1194451200, 1500.7, 1552.7, 0.17533, 33, 666.3, 0.33, 1948.0, 485.33, 22.67, 740.0, 624.0, 22.5, None, None, None),
+    ('N', 1194840000, 2011.5, 2224, 0.28526, 27, 1016.1, 53.83, 1126.83, 375.67, 17.5, 626.5, 539.67, 142.5, 2242.1, 11.17, 1148.5),
+    ('S', 1197907200, 1462.6, 1525.7, 0.19074, 32, 666.3, 18.0, 1891.0, 445.33, 5.83, 668.17, 584.0, 39.0, None, None, None),
+    ('N', 1197921600, 2026.7, 2148.6, 0.22728, 28, 1016.1, 18.0, 1050.83, 340.0, 5.33, 583.83, 499.83, 45.67, None, None, None),
+    ('S', 1199304000, 1445.3, 1501.2, 0.18443, 31, 666.3, 4.83, 1849.0, 429.17, 26.33, 650.17, 567.83, 22.83, None, None, None),
+    ('N', 1199361600, 2045.8, 2144.2, 0.23807, 28, 1016.1, 1.17, 1033.17, 323.33, 29.33, 567.17, 487.33, 89.33, None, None, None),
+    ('N', 1202659200, 1769.4, 1866.6, 0.26386, 3, 1666.8, 22.17, 52.0, 29.33, 3.67, 33.0, 30.83, 30.83, 2144.2, 45.17, 995.0),
+    ('S', 1202731200, 1325.3, 1395.1, 0.22959, 3, 1252.6, 25.17, 67.33, 34.67, 3.33, 36.33, 36.33, 36.33, None, None, None),
+    ('N', 1203724800, 1776.3, 1823.4, 0.2307, 3, 1666.8, 9.33, 31.83, 17.0, 2.33, 18.0, 18.0, 18.0, 2144.2, 57.5, 982.67),
+    ('S', 1204747200, 1328.9, 1387.3, 0.20918, 3, 1252.6, 1.83, 33.0, 11.33, 13.5, 13.0, 13.0, 13.0, None, None, None),
+    ('N', 1204819200, 1750.9, 1807.6, 0.2414, 2, 1666.8, 0.83, 18.0, 4.33, 7.5, 5.17, 5.83, 5.83, 1981.8, 58.17, 56.5),
+    ('N', 1205510400, 1719.8, 1774.7, 0.26193, 2, 1668.2, 2.5, 5.0, 3.17, 4.0, 4.0, 4.0, 4.0, 1950, 59.83, 47.0),
+    ('N', 1208318400, 1814, 1887.8, 0.24088, 1, 1809.5, None, 2.5, 0.33, 1.5, 0.67, None, 2.5, None, None, None),
+    ('S', 1208318400, 1341.7, 1387.5, 0.18672, 1, 1336.2, None, 2.33, 0.33, 2.17, 0.67, None, 2.33, None, None, None),
+    ('N', 1211803200, 1961.7, 2051.5, 0.20491, 1, 1954.8, None, 10.33, 1.0, 3.67, 2.17, None, 10.33, None, None, None),
+    ('S', 1211817600, 1374.3, 1440.1, 0.16025, 29, 666.3, 16.0, 1569.83, 284.33, 4.33, 477.0, 371.0, 77.0, None, None, None),
+    ('S', 1212984000, 1362, 1410, 0.19311, 29, 666.3, 11.5, 1379.67, 270.83, 39.83, 442.5, 357.17, 63.5, 1440.1, 20.5, 1556.33),
+    ('N', 1213128000, 1973.2, 2061.1, 0.23421, 27, 1016.1, 1.0, 854.83, 164.0, 9.5, 404.67, 323.0, 6.0, None, None, None),
+    ('N', 1214366400, 1904.5, 1995.5, 0.24684, 25, 1016.1, 1.67, 655.83, 149.67, 19.33, 345.5, 308.5, 22.33, 2061.1, 19.0, 840.5),
+    ('N', 1216166400, 1801.8, 1869.9, 0.28956, 1, 1779.4, None, 15.67, 0.5, 0.67, 0.83, None, 15.67, 2061.1, 39.83, 819.67),
+    ('N', 1219795200, 1887.9, 1972.6, 0.21079, 25, 1016.1, 7.5, 575.67, 86.83, 1.67, 279.67, 240.67, 23.67, None, None, None),
+    ('N', 1220169600, 1873.7, 1938.3, 0.2107, 25, 1016.1, 3.33, 563.33, 82.5, 19.0, 274.5, 229.5, 18.83, 1973, 15.83, 571.33),
+    ('S', 1220644800, 1241.9, 1303.4, 0.19697, 25, 666.3, 9.33, 879.0, 182.17, 3.5, 324.5, 241.0, 13.0, 1313.2, 25.17, 884.67),
+    ('S', 1221019200, 1231.4, 1303.4, 0.20877, 25, 666.3, 5.67, 874.67, 177.83, 2.83, 320.17, 236.5, 6.83, 1313.2, 29.5, 880.33),
+    ('N', 1222545600, 1668.9, 1791.8, 0.32325, 20, 1016.1, 1.83, 409.83, 55.0, 23.67, 214.5, 186.83, 16.0, 1973, 43.33, 543.83),
+    ('S', 1222804800, 1170.7, 1245.2, 0.38295, 23, 666.3, 0.83, 803.83, 157.17, 20.0, 247.83, 211.0, 13.0, 1313.2, 50.17, 859.67),
+    ('N', 1224633600, 1314.1, 1493.1, 0.52693, 11, 1016.1, 0.33, 223.67, 30.83, 9.17, 72.83, 34.67, 6.83, 1930.9, 60.17, 506.67),
+    ('S', 1224748800, 918, 1063.7, 0.5709, 13, 666.3, 0.17, 328.5, 134.67, 7.83, 175.5, 146.5, 5.5, 1303.4, 50.83, 831.5),
+    ('N', 1226491200, 1227.9, 1385.5, 0.5336, 8, 1016.1, 0.17, 168.17, 9.33, 14.5, 25.83, 12.33, 1.5, None, None, None),
+    ('S', 1226491200, 900.3, 1006.6, 0.50361, 12, 666.3, 0.17, 265.33, 114.5, 14.5, 141.17, 126.33, 1.5, None, None, None),
+    ('S', 1230278400, 869.3, 919.2, 0.36238, 1, 857.5, None, 7.5, 3.5, 5.83, 4.67, None, 7.5, None, None, None),
+    ('N', 1230292800, 1185.6, 1245.6, 0.37991, 2, 1155.8, 3.33, 7.33, 3.33, 6.33, 4.33, 4.33, 4.33, None, None, None),
+    ('S', 1231848000, 863.3, 946.5, 0.37574, 11, 666.3, 1.17, 139.33, 52.5, 15.5, 69.33, 61.83, 5.5, None, None, None),
+    ('N', 1231948800, 1164.9, 1286.6, 0.37816, 5, 1040.2, 6.33, 78.0, 54.17, 13.83, 57.17, 56.0, 13.83, None, None, None),
+    ('S', 1234800000, 813.4, 875.1, 0.35189, 8, 666.3, 1.0, 72.17, 18.33, 24.33, 28.0, 24.17, 24.17, None, None, None),
+    ('N', 1234886400, 1195.1, 1285.8, 0.37816, 6, 1040.2, 2.33, 43.83, 20.17, 23.17, 23.17, 22.0, 22.0, None, None, None),
+    ('N', 1242302400, 1350, 1438, 0.30684, 1, 1340.7, None, 15.5, 0.17, 6.0, 4.33, None, 15.5, None, None, None),
+    ('S', 1242619200, 877.7, 929.8, 0.27148, 1, 877.7, None, 14.17, 0.0, 2.33, 0.67, None, 14.17, None, None, None),
+    ('S', 1243512000, 893, 925, 0.26525, 1, 887.3, None, 1.5, 0.17, 1.0, 0.33, None, 1.5, 930.6, 21.0, 3.83),
+    ('N', 1245326400, 1449, 1518, 0.27605, 2, 1393.5, 19.33, 28.33, 20.33, 6.17, 26.5, 26.5, 26.5, None, None, None),
+    ('S', 1245528000, 921, 956.9, 0.22943, 3, 869, 1.83, 30.67, 18.0, 7.17, 24.17, 24.17, 8.83, None, None, None),
+    ('S', 1247025600, 880.8, 932.6, 0.25287, 1, 869, None, 7.67, 0.67, None, 5.67, None, 7.67, None, None, None),
+    ('N', 1247040000, 1410.5, 1497.1, 0.27368, 1, 1393.5, None, 7.5, 0.5, None, 5.5, None, 7.5, None, None, None),
+    ('S', 1254513600, 1025.4, 1081.2, 0.23172, 1, 1024, None, 11.17, 2.17, 3.0, 3.83, None, 11.17, None, None, None),
+    ('S', 1256731200, 1059.2, 1102.8, 0.20352, 2, 1028.8, 2.33, 14.0, 5.33, 10.0, 8.5, 9.0, 9.0, None, None, None),
+    ('N', 1257062400, 1663.5, 1779.5, 0.26149, 1, 1651.2, None, 10.17, 1.5, 6.33, 4.33, None, 10.17, None, None, None),
+    ('N', 1264219200, 1798.1, 1896.4, 0.24886, 2, 1711.5, 6.67, 45.5, 13.67, 21.33, 25.17, 26.67, 26.67, None, None, None),
+    ('S', 1264248000, 1094.4, 1150.7, 0.22385, 2, 1042.8, 12.33, 47.5, 13.33, 11.83, 24.83, 27.33, 27.33, None, None, None),
+    ('S', 1265817600, 1063.1, 1103.8, 0.21311, 1, 1059.3, None, 8.17, 1.0, 3.17, 1.33, None, 8.17, 1151.7, 30.33, 29.83),
+    ('S', 1273017600, 1172.8, 1220, 0.19541, 7, 1006.9, 1.83, 183.83, 62.17, 8.0, 82.83, 69.67, 1.83, None, None, None),
+    ('N', 1273046400, 1963.6, 2060.4, 0.22886, 6, 1698.6, 1.5, 161.33, 57.33, 7.67, 81.83, 69.67, 1.5, None, None, None),
+    ('S', 1274328000, 1112.4, 1176.9, 0.28951, 4, 1006.9, 0.5, 146.33, 47.0, 11.83, 54.5, 54.33, 8.33, 1220, 24.0, 168.67),
+    ('N', 1274371200, 1820, 1982.6, 0.33149, 3, 1698.6, 1.0, 123.0, 42.0, 9.17, 54.0, 53.0, 12.0, 2060.4, 24.5, 146.0),
+    ('S', 1276027200, 1061.3, 1108.3, 0.29975, 1, 1051.7, None, 7.0, 1.0, 2.17, 1.83, None, 7.0, 1220, 43.67, 149.0),
+    ('N', 1276128000, 1780, 1904.7, 0.30544, 1, 1776.5, None, 6.83, 0.17, 3.33, 1.67, None, 6.83, None, None, None),
+    ('N', 1277712000, 1839.2, 1941.5, 0.2507, 4, 1698.6, 1.33, 79.5, 3.33, 11.5, 14.33, 9.83, 9.83, None, None, None),
+    ('S', 1277740800, 1079.5, 1134.4, 0.23385, 3, 1006.9, 1.0, 80.67, 7.5, 11.17, 10.0, 10.0, 10.0, None, None, None),
+    ('S', 1281945600, 1078.7, 1129.3, 0.21508, 2, 1038.4, 8.33, 31.67, 15.0, 13.83, 17.17, 17.67, 17.67, None, None, None),
+    ('N', 1281960000, 1811.2, 1918.2, 0.24623, 2, 1746.1, 9.17, 28.17, 11.17, 18.17, 17.17, 17.5, 17.5, None, None, None),
+    ('N', 1289937600, 2095.3, 2199.4, 0.19026, 1, 2084.6, None, 20.67, 0.17, 4.67, 1.83, None, 20.67, None, None, None),
+    ('S', 1289937600, 1177.6, 1228.2, 0.16557, 1, 1173.6, None, 16.83, 0.17, 4.33, 1.83, None, 16.83, None, None, None),
+    ('S', 1291104000, 1186.5, 1208.3, 0.17648, 1, 1174.5, None, 1.5, 0.33, None, 1.17, None, 1.5, 1228.3, 24.83, 3.33),
+    ('N', 1298808000, 2345.4, 2400.9, 0.18105, 3, 2188.5, 11.17, 58.33, 17.33, 5.33, 25.17, 25.33, 25.33, None, None, None),
+    ('S', 1298808000, 1319.7, 1344.3, 0.15754, 3, 1246.6, 11.83, 58.17, 17.5, 5.17, 22.0, 21.83, 21.83, None, None, None),
+    ('N', 1299988800, 2305, 2378.8, 0.19728, 3, 2188.5, 2.0, 38.83, 3.67, 11.0, 11.33, 8.5, 8.5, 2403.2, 24.5, 44.67),
+    ('S', 1300075200, 1300, 1335.3, 0.16459, 2, 1246.6, 1.0, 18.5, 2.83, 9.17, 4.5, 7.5, 7.5, 1344.3, 23.5, 43.5),
+    ('N', 1302638400, 2295.5, 2351.7, 0.16746, 1, 2251.8, None, 7.83, 5.83, None, 7.0, None, 7.83, 2359.5, 11.33, 8.17),
+    ('S', 1302825600, 1317.6, 1341.8, 0.13336, 1, 1294.8, None, 6.5, 3.67, 5.33, 5.0, None, 6.5, None, None, None),
+    ('S', 1305000000, 1343.6, 1376.5, 0.14066, 9, 1073.1, 15.0, 295.33, 147.5, 3.0, 157.67, 112.67, 21.17, None, None, None),
+    ('S', 1305691200, 1333.8, 1361.1, 0.14385, 9, 1073.1, 16.5, 275.5, 139.5, 2.17, 147.67, 91.5, 42.33, 1376.5, 16.17, 287.33),
+    ('N', 1305705600, 2346.2, 2416.1, 0.16772, 3, 2177.3, 6.83, 50.5, 33.0, 11.33, 42.17, 43.33, 13.0, 2428.3, 16.33, 65.5),
+    ('S', 1305964800, 1330.5, 1361.1, 0.14287, 9, 1073.1, 13.33, 272.33, 136.33, 7.83, 144.5, 86.5, 39.17, 1376.5, 19.33, 284.17),
+    ('S', 1307448000, 1291.2, 1349, 0.15156, 2, 1258.1, 9.33, 30.17, 9.33, 14.17, 22.0, 22.0, 22.0, 1376.5, 36.5, 267.0),
+    ('N', 1307462400, 2277.7, 2381.1, 0.17175, 2, 2177.3, 3.17, 28.5, 12.67, 16.17, 21.17, 21.83, 21.83, 2428.3, 36.67, 45.17),
+    ('S', 1310846400, 1318.9, 1359.6, 0.16008, 9, 1073.1, 12.83, 213.33, 79.83, 5.33, 88.0, 86.0, 44.0, None, None, None),
+    ('N', 1310904000, 2358.1, 2424.7, 0.18377, 1, 2321.2, None, 5.33, 1.17, 4.0, 2.17, None, 5.33, None, None, None),
+    ('S', 1312156800, 1308, 1351.8, 0.20697, 8, 1073.1, 0.67, 192.5, 64.67, 16.17, 72.67, 14.83, 14.83, None, None, None),
+    ('N', 1312344000, 2289.8, 2437.7, 0.22535, 6, 1973.5, 1.67, 169.5, 6.0, 11.83, 12.5, 8.67, 8.67, None, None, None),
+    ('N', 1314100800, 2062.8, 2215.1, 0.36868, 1, 2048.8, None, 6.33, 0.17, 2.5, 1.17, None, 6.33, 2437.7, 27.83, 149.17),
+    ('S', 1315684800, 1158.7, 1229.5, 0.31574, 4, 1073.1, 11.83, 36.33, 23.83, 2.17, 25.67, 24.83, 16.67, None, None, None),
+    ('S', 1317297600, 1160.5, 1221.5, 0.33672, 4, 1073.1, 1.33, 15.17, 5.17, 8.33, 7.0, 6.17, 6.17, None, None, None),
+    ('N', 1317312000, 2219.8, 2339, 0.35754, 4, 2040.8, 0.17, 14.33, 5.17, 8.33, 6.83, 6.17, 6.17, None, None, None),
+    ('S', 1321804800, 1215.7, 1273.5, 0.2623, 3, 1149.1, 1.0, 43.83, 4.83, 10.17, 10.0, 8.83, 8.83, 1293.5, 24.0, 50.83),
+    ('N', 1321891200, 2194, 2376.3, 0.27921, 2, 2137.2, 3.83, 50.0, 3.83, 9.17, 9.0, 9.0, 9.0, 2405.5, 23.83, 57.83),
+    ('S', 1324195200, 1216.7, 1272.7, 0.1991, 1, 1201.9, None, 16.17, 1.67, 4.5, 2.5, None, 16.17, None, None, None),
+    ('N', 1324209600, 2236.7, 2341.6, 0.20596, 1, 2208, None, 18.33, 1.5, 5.5, 2.33, None, 18.33, None, None, None),
+    ('S', 1334001600, 1381.7, 1422.6, 0.13689, 4, 1262.8, 27.17, 133.83, 55.17, 9.0, 62.17, 62.17, 62.17, None, None, None),
+    ('N', 1334116800, 2708.4, 2795.2, 0.18939, 5, 2434.4, 12.5, 132.5, 54.0, 8.17, 69.5, 60.83, 15.67, None, None, None),
+    ('N', 1334995200, 2677.7, 2745.9, 0.17693, 1, 2627.4, None, 6.5, 3.5, 4.5, 4.17, None, 6.5, 2795.2, 17.83, 122.33),
+    ('N', 1336536000, 2610.7, 2755.4, 0.18667, 3, 2434.4, 8.33, 99.5, 26.0, 16.17, 32.83, 32.83, 32.83, None, None, None),
+    ('S', 1336564800, 1351.2, 1414.6, 0.15615, 3, 1262.8, 8.17, 99.33, 25.5, 16.0, 32.5, 32.5, 32.5, None, None, None),
+    ('S', 1338897600, 1272, 1335.2, 0.2141, 1, 1271.4, None, 5.5, 0.17, 3.0, 1.17, None, 5.5, 1414.6, 35.0, 72.33),
+    ('S', 1340870400, 1326.2, 1363.6, 0.15943, 1, 1312.6, None, 1.67, 0.5, None, 0.83, None, 1.67, None, None, None),
+    ('N', 1342108800, 2540.3, 2659.8, 0.17842, 1, 2534, None, 7.17, 0.17, 7.17, 5.17, None, 7.17, None, None, None),
+    ('S', 1342108800, 1332.8, 1380.4, 0.14713, 1, 1331, None, 7.17, 0.17, 3.17, 1.17, None, 7.17, None, None, None),
+    ('S', 1346630400, 1402, 1417.8, 0.1432, 1, 1395.9, None, 3.67, 1.67, None, 1.83, None, 3.67, 1427, 12.5, 3.67),
+    ('N', 1349006400, 2797.2, 2877.4, 0.14921, 5, 2493.9, 10.33, 212.33, 47.33, 37.0, 60.17, 59.83, 59.83, None, None, None),
+    ('S', 1349035200, 1440.8, 1468.4, 0.12893, 1, 1433.3, None, 4.83, 0.33, 4.33, 0.83, None, 4.83, 1475.2, 16.33, 102.17),
+    ('S', 1350259200, 1424.6, 1471.2, 0.1323, 3, 1342.6, 23.83, 88.0, 32.83, 3.17, 39.83, 39.67, 39.67, None, None, None),
+    ('S', 1351166400, 1416.9, 1464, 0.15025, 3, 1342.6, 14.33, 70.33, 22.33, 11.5, 29.17, 29.17, 29.17, None, None, None),
+    ('N', 1352548800, 2586.2, 2696.6, 0.17026, 2, 2493.9, 5.33, 23.17, 6.33, 11.5, 9.5, 13.17, 13.17, 2877.4, 50.0, 171.33),
+    ('S', 1352563200, 1379.8, 1434.6, 0.15254, 2, 1342.6, 6.0, 31.17, 6.17, 11.17, 10.17, 10.17, 10.17, 1464, 23.0, 54.17),
+    ('N', 1356566400, 2635.6, 2718.2, 0.18579, 1, 2584, None, 6.67, 4.0, None, 6.5, None, 6.67, None, None, None),
+    ('S', 1356739200, 1392.8, 1452, 0.18623, 1, 1388.4, None, 4.67, 2.0, None, 4.5, None, 4.67, None, None, None),
+    ('N', 1361606400, 2737.4, 2787.6, 0.13754, 1, 2690.2, None, 10.33, 3.5, 6.83, 4.5, None, 10.33, None, None, None),
+    ('N', 1365451200, 2782.8, 2826.7, 0.13614, 1, 2776.4, None, 1.83, 0.83, 1.17, 1.0, None, 1.83, None, None, None),
+    ('S', 1366560000, 1550.6, 1596.4, 0.1227, 1, 1545.6, None, 9.33, 1.0, 3.67, 2.0, None, 9.33, None, None, None),
+    ('N', 1366588800, 2779.2, 2859.4, 0.15061, 1, 2775.6, None, 7.67, 0.67, 2.5, 1.67, None, 7.67, None, None, None),
+    ('S', 1369900800, 1647.6, 1687.4, 0.12156, 3, 1558.4, 6.5, 49.33, 25.5, 1.33, 32.33, 28.33, 11.17, None, None, None),
+    ('S', 1370390400, 1630.8, 1674, 0.13336, 2, 1558.4, 15.83, 36.83, 19.83, 5.0, 22.67, 30.33, 30.33, 1687.4, 13.5, 43.67),
+    ('N', 1370419200, 2972.8, 3038, 0.14772, 3, 2823.1, 8.0, 36.33, 19.33, 4.5, 26.0, 22.33, 8.5, 3054.8, 13.83, 36.5),
+    ('N', 1372176000, 2862.9, 3004.4, 0.17395, 1, 2851, None, 15.33, 0.5, 3.83, 5.67, None, 15.33, 3054.8, 34.17, 16.17),
+    ('S', 1372176000, 1585.2, 1654.8, 0.16484, 1, 1578.4, None, 15.17, 0.5, 3.33, 2.0, None, 15.17, 1687.4, 34.17, 23.0),
+    ('S', 1376308800, 1681.2, 1708, 0.10992, 2, 1626.4, 9.33, 34.5, 16.17, 13.0, 28.33, 28.83, 28.83, None, None, None),
+    ('N', 1376769600, 3071.4, 3150.2, 0.12921, 1, 3054.2, None, 20.0, 10.0, 1.83, 11.83, None, 20.0, None, None, None),
+    ('N', 1377057600, 3078.8, 3150.2, 0.13289, 1, 3054.2, None, 16.67, 6.67, 3.5, 8.5, None, 16.67, None, None, None),
+    ('S', 1378051200, 1634.6, 1669.2, 0.13943, 1, 1632, None, 8.17, 2.17, 3.83, 3.0, None, 8.17, 1708, 30.0, 14.33),
+    ('N', 1378281600, 3087.3, 3148.9, 0.15693, 1, 3084.6, None, 2.5, 0.17, 0.5, 0.33, None, 2.5, None, None, None),
+    ('S', 1380441600, 1692.6, 1733.8, 0.12672, 2, 1645.4, 10.33, 18.67, 10.33, 7.0, 11.5, 11.5, 11.5, None, None, None),
+    ('S', 1381406400, 1668.6, 1698, 0.16066, 1, 1666.4, None, 1.17, 0.17, 0.17, 0.33, None, 1.17, 1733.8, 21.17, 7.5),
+    ('N', 1384257600, 3350.3, 3401, 0.12605, 1, 3340.7, None, 1.5, 1.17, None, 1.33, None, 1.5, None, None, None),
+    ('N', 1387339200, 3471.6, 3525.4, 0.14447, 1, 3423.1, None, 2.5, 0.67, 2.17, 0.83, None, 2.5, None, None, None),
+    ('S', 1387339200, 1782.4, 1812.4, 0.13287, 1, 1767.6, None, 0.83, 0.67, None, 0.83, None, 0.83, None, None, None),
+    ('S', 1390694400, 1787.4, 1849.4, 0.14869, 2, 1735.2, 8.83, 29.67, 10.67, 14.17, 12.83, 13.0, 13.0, None, None, None),
+    ('N', 1391054400, 3486.7, 3638.8, 0.16395, 1, 3414.8, None, 14.5, 6.5, 9.67, 8.5, None, 14.5, None, None, None),
+    ('N', 1395100800, 3659.9, 3727.1, 0.15325, 3, 3409.9, 9.67, 71.33, 28.83, 0.5, 35.67, 35.83, 14.67, 3741.3, 10.5, 73.67),
+    ('N', 1395921600, 3582.7, 3719.9, 0.15912, 2, 3409.9, 11.33, 61.33, 19.33, 7.17, 26.0, 28.0, 28.0, 3741.3, 20.0, 64.17),
+    ('N', 1397217600, 3460.6, 3675.1, 0.18061, 1, 3409.9, None, 42.33, 4.33, 5.83, 6.33, None, 42.33, 3741.3, 35.0, 49.17),
+    ('S', 1397217600, 1823.7, 1898.6, 0.13025, 1, 1808.6, None, 31.83, 2.5, 5.83, 4.83, None, 31.83, None, None, None),
+    ('S', 1406851200, 1932.6, 1990.6, 0.13893, 1, 1893.8, None, 20.67, 7.33, 12.17, 10.67, None, 20.67, None, None, None),
+    ('N', 1407297600, 3877.4, 3987.2, 0.1493, 1, 3829.8, None, 9.5, 2.17, 7.17, 5.5, None, 9.5, None, None, None),
+    ('S', 1410753600, 1978, 2007.2, 0.1091, 1, 1977.6, None, 2.67, 0.17, None, 1.5, None, 2.67, None, None, None),
+    ('N', 1410955200, 4063.6, 4111.2, 0.13088, 1, 4047.4, None, 1.5, 0.33, 0.67, 1.0, None, 1.5, None, None, None),
+    ('S', 1411920000, 1983.6, 2022.8, 0.12172, 4, 1818.6, 4.0, 36.17, 17.17, 23.67, 22.83, 22.83, 22.83, None, None, None),
+    ('N', 1411948800, 4046.1, 4126.6, 0.14781, 4, 3689.2, 3.67, 32.33, 17.5, 23.67, 22.5, 22.67, 4.83, None, None, None),
+    ('N', 1418558400, 4192.3, 4329.7, 0.19746, 2, 4044.2, 2.5, 60.17, 32.83, 6.33, 38.17, 4.0, 4.0, 4349.8, 16.0, 60.83),
+    ('S', 1418558400, 1999.2, 2080, 0.17279, 1, 1968.8, None, 4.83, 2.17, None, 3.83, None, 4.83, None, None, None),
+    ('N', 1420473600, 4181.9, 4325.4, 0.16842, 2, 4044.2, 10.33, 37.83, 10.67, 17.0, 16.0, 16.0, 16.0, None, None, None),
+    ('S', 1420545600, 2027.8, 2095.2, 0.16328, 2, 1975.2, 9.67, 38.5, 9.67, 16.17, 15.17, 15.17, 15.17, None, None, None),
+    ('S', 1422878400, 1998.4, 2066.8, 0.17189, 1, 1977.4, None, 4.17, 0.17, 2.5, 1.0, None, 4.17, None, None, None),
+    ('N', 1422907200, 4133.2, 4288.4, 0.18939, 1, 4129.4, None, 8.83, 0.17, 2.17, 0.83, None, 8.83, None, None, None),
+    ('S', 1425686400, 2072, 2119.4, 0.12459, 1, 2039.2, None, 47.83, 4.83, 12.0, 9.83, None, 47.83, None, None, None),
+    ('N', 1426089600, 4333.5, 4484, 0.15807, 1, 4267.7, None, 43.17, 20.5, 7.33, 27.0, None, 43.17, None, None, None),
+    ('S', 1427832000, 2066.6, 2114.8, 0.11893, 1, 2040.4, None, 23.0, 0.33, 7.0, 5.83, None, 23.0, None, None, None),
+    ('N', 1427889600, 4321.3, 4467.9, 0.15167, 1, 4267.8, None, 22.17, 2.17, 7.5, 6.17, None, 22.17, None, None, None),
+    ('N', 1430884800, 4425.4, 4559.4, 0.14614, 1, 4335.6, None, 47.5, 1.33, 4.17, 2.5, None, 47.5, None, None, None),
+    ('S', 1433188800, 2111.4, 2132.3, 0.11344, 7, 1806.2, 28.0, 405.33, 254.83, 15.33, 269.67, 269.5, 41.83, None, None, None),
+    ('N', 1433606400, 4480.8, 4552.5, 0.13833, 1, 4390.8, None, 15.83, 3.0, 10.67, 4.0, None, 15.83, None, None, None),
+    ('S', 1435723200, 2068.8, 2130.4, 0.14943, 1, 2041.4, None, 19.67, 4.83, 10.5, 12.33, None, 19.67, None, None, None),
+    ('N', 1435780800, 4426.8, 4562.3, 0.16965, 1, 4337.5, None, 14.67, 8.17, 10.67, 11.67, None, 14.67, None, None, None),
+    ('S', 1438084800, 2079.9, 2132, 0.12787, 6, 1806.2, 23.5, 348.67, 198.17, 2.17, 213.0, 212.83, 30.33, None, None, None),
+    ('S', 1439193600, 2079.8, 2113.8, 0.10975, 5, 1833, 10.83, 85.5, 14.33, 3.0, 17.33, 17.5, 17.5, None, None, None),
+    ('N', 1439323200, 4514.1, 4632.8, 0.13921, 6, 3905.9, 9.0, 72.67, 12.83, 1.5, 15.5, 15.5, 15.5, 4691, 22.17, 79.33),
+    ('N', 1439524800, 4516.6, 4632.8, 0.14868, 6, 3905.9, 6.67, 70.33, 10.5, 1.5, 13.17, 13.17, 13.17, 4691, 24.5, 77.0),
+    ('S', 1439524800, 2082.7, 2111.1, 0.11057, 6, 1833, 6.83, 81.67, 10.5, 0.17, 13.5, 13.17, 13.17, None, None, None),
+    ('N', 1440417600, 3993.9, 4575.9, 0.26491, 1, 3905.9, None, 59.5, 0.17, 5.0, 2.67, None, 59.5, 4691, 34.83, 66.67),
+    ('S', 1440489600, 1927.7, 2106.6, 0.33393, 2, 1852.4, 0.5, 70.5, 0.67, 4.67, 2.33, 2.67, 2.67, None, None, None),
+    ('S', 1441512000, 1923, 1994.6, 0.22787, 1, 1918.2, None, 10.67, 0.83, 4.83, 2.17, None, 10.67, 2103.6, 19.0, 57.83),
+    ('N', 1441684800, 4213.2, 4333.6, 0.25368, 1, 4209.4, None, 1.0, 0.17, 1.0, 0.33, None, 1.0, 4691, 49.5, 52.0),
+    ('N', 1443153600, 4260.4, 4451.6, 0.21684, 3, 4049.2, 3.5, 24.5, 4.67, 9.0, 7.67, 6.0, 6.0, None, None, None),
+    ('S', 1443168000, 1941.2, 2022, 0.19238, 2, 1869.5, 3.5, 18.33, 4.0, 8.33, 7.5, 10.0, 10.0, None, None, None),
+    ('N', 1447588800, 4493.1, 4732.7, 0.18632, 1, 4458.2, None, 17.17, 0.5, 4.67, 2.33, None, 17.17, None, None, None),
+    ('S', 1447588800, 2016.3, 2109.4, 0.16459, 5, 1806.2, 52.83, 157.33, 88.17, 3.67, 102.83, 75.5, 75.5, None, None, None),
+    ('S', 1450008000, 2008, 2097, 0.19992, 5, 1806.2, 24.83, 127.83, 60.17, 8.5, 74.5, 47.33, 47.33, 2106.6, 11.17, 129.17),
+    ('N', 1450080000, 4569.7, 4731.2, 0.21386, 7, 3864.6, 21.33, 227.67, 59.33, 7.67, 78.5, 73.83, 49.67, None, None, None),
+    ('N', 1452081600, 4411.2, 4703.4, 0.18912, 6, 3864.6, 1.33, 202.67, 36.17, 18.0, 51.0, 42.33, 42.33, None, None, None),
+    ('S', 1452081600, 1989.2, 2082.8, 0.15852, 4, 1806.2, 1.0, 98.33, 36.17, 17.83, 47.17, 26.33, 26.33, None, None, None),
+    ('N', 1454932800, 3951, 4312.3, 0.24254, 1, 3864.6, None, 22.33, 3.17, 6.83, 7.0, None, 22.33, 4703.4, 40.67, 169.67),
+    ('S', 1455019200, 1848.2, 1944.4, 0.21311, 1, 1806.2, None, 13.17, 2.17, 5.83, 5.67, None, 13.17, None, None, None),
+    ('S', 1460419200, 2039.2, 2079.4, 0.13328, 1, 2038.6, None, 1.67, 0.17, None, 0.83, None, 1.67, None, None, None),
+    ('N', 1461715200, 4413.4, 4590.2, 0.1514, 3, 4175, 2.67, 77.67, 61.83, 15.17, 64.0, 63.83, 27.83, None, None, None),
+    ('S', 1462204800, 2069.6, 2099.9, 0.12869, 1, 2025.2, None, 25.33, 17.0, 14.0, 22.0, None, 25.33, 2111.4, 12.0, 35.17),
+    ('S', 1463630400, 2040.8, 2083.8, 0.13074, 1, 2025.2, None, 6.17, 0.5, 2.67, 1.5, None, 6.17, 2111.4, 28.5, 18.67),
+    ('N', 1463702400, 4318.5, 4406.1, 0.15684, 1, 4317.6, None, 4.67, 0.17, 1.33, 0.67, None, 4.67, 4590.2, 30.67, 54.67),
+    ('N', 1465977600, 4431.8, 4546.6, 0.17921, 3, 4175, 8.83, 25.83, 12.5, 8.67, 14.5, 14.33, 14.33, None, None, None),
+    ('S', 1466049600, 2066.8, 2120.6, 0.16508, 1, 2050.4, None, 7.83, 0.5, 6.17, 3.83, None, 7.83, None, None, None),
+    ('N', 1467115200, 4230.1, 4500.8, 0.21395, 1, 4227.6, None, 10.17, 0.17, 1.83, 1.33, None, 10.17, 4546.6, 21.17, 12.67),
+    ('N', 1472616000, 4775.1, 4838.2, 0.13254, 1, 4750.2, None, 7.5, 1.5, 3.67, 2.5, None, 7.5, None, None, None),
+    ('S', 1472702400, 2175.2, 2193.8, 0.11, 3, 2031.4, 8.83, 81.67, 69.17, 2.0, 69.5, 69.5, 11.67, None, None, None),
+    ('S', 1473912000, 2118.2, 2190.2, 0.14869, 2, 2031.4, 55.0, 67.5, 55.17, 6.83, 55.33, 55.5, 55.5, None, None, None),
+    ('S', 1476288000, 2137.2, 2169.4, 0.1259, 3, 2031.4, 22.17, 28.33, 27.67, 8.17, 27.83, 27.83, 26.17, None, None, None),
+    ('N', 1476475200, 4805.8, 4903.7, 0.15482, 1, 4783.4, None, 10.0, 2.67, 6.0, 3.83, None, 10.0, None, None, None),
+    ('S', 1477944000, 2124.6, 2153.8, 0.1327, 2, 2033.4, 8.33, 8.33, 8.33, None, 8.33, 8.33, 8.33, None, None, None),
+    ('N', 1478044800, 4757.6, 4921.7, 0.18123, 2, 4559.6, 7.17, 41.67, 7.33, 7.83, 7.67, 7.67, 7.67, None, None, None),
+    ('N', 1483459200, 4895.4, 4995.5, 0.14632, 1, 4880.9, None, 3.17, 0.17, 2.5, 1.17, None, 3.17, None, None, None),
+    ('S', 1483473600, 2247.8, 2273.4, 0.11508, 1, 2246.8, None, 3.0, 0.17, 0.5, 0.67, None, 3.0, None, None, None),
+    ('S', 1490529600, 2345.8, 2392, 0.10623, 1, 2321.4, None, 31.17, 0.83, 4.5, 2.33, None, 31.17, None, None, None),
+    ('N', 1490616000, 5333.2, 5436.5, 0.11105, 1, 5313.2, None, 2.67, 0.17, 2.5, 0.33, None, 2.67, None, None, None),
+    ('S', 1491912000, 2352.4, 2378, 0.11516, 1, 2325.2, None, 13.0, 5.67, 9.33, 8.17, None, 13.0, None, None, None),
+    ('N', 1492012800, 5374.9, 5485.3, 0.13272, 1, 5346.9, None, 11.33, 4.5, 7.33, 7.0, None, 11.33, None, None, None),
+    ('S', 1495180800, 2365.8, 2406, 0.12016, 1, 2364.8, None, 5.83, 0.17, 1.0, 0.5, None, 5.83, None, None, None),
+    ('N', 1497542400, 5664.1, 5898.4, 0.14044, 1, 5553.5, None, 33.5, 19.17, 7.0, 26.83, None, 33.5, None, None, None),
+    ('S', 1498968000, 2423.6, 2449.2, 0.09164, 1, 2407.4, None, 12.5, 4.67, 1.17, 8.0, None, 12.5, None, None, None),
+    ('N', 1499040000, 5657.2, 5844.4, 0.15447, 1, 5553.5, None, 14.0, 1.83, 7.0, 7.83, None, 14.0, None, None, None),
+    ('S', 1499227200, 2427, 2449.2, 0.09197, 1, 2407.4, None, 9.5, 1.67, 0.67, 5.0, None, 9.5, None, None, None),
+    ('S', 1499385600, 2411.4, 2446.6, 0.10279, 1, 2409.6, None, 6.5, 0.33, 4.0, 3.17, None, 6.5, None, None, None),
+    ('N', 1501819200, 5883.6, 5989.3, 0.12886, 1, 5751.3, None, 27.67, 17.5, 3.67, 18.67, None, 27.67, None, None, None),
+    ('N', 1506384000, 5867.4, 6010.8, 0.13728, 1, 5855.9, None, 9.5, 0.17, 4.5, 1.83, None, 9.5, None, None, None),
+    ('S', 1510819200, 2573, 2595.6, 0.10762, 1, 2568.2, None, 5.33, 3.83, 4.83, 4.33, None, 5.33, None, None, None),
+    ('N', 1512532800, 6256.9, 6428.3, 0.15018, 1, 6231.3, None, 9.5, 0.33, 3.33, 1.5, None, 9.5, None, None, None),
+    ('N', 1514764800, 6366.5, 6489.6, 0.13754, 1, 6366.5, None, 1.83, 0.0, None, 1.67, None, 1.83, 6527.6, 12.67, 2.67),
+    ('S', 1517788800, 2740.75, 2878.25, 0.14189, 4, 2529, 1.0, 203.0, 1.33, 11.17, 2.67, 1.67, 1.67, None, None, None),
+    ('N', 1517889600, 6317, 7046.85, 0.28965, 1, 6164.25, None, 31.5, 3.67, 9.33, 8.5, None, 31.5, None, None, None),
+    ('S', 1521576000, 2720, 2802, 0.1559, 3, 2552, 2.0, 114.17, 13.0, 19.67, 23.83, 23.83, 23.83, None, None, None),
+    ('N', 1521892800, 6548, 7097.5, 0.24868, 2, 6306.48, 9.17, 71.67, 11.0, 17.17, 20.17, 23.83, 23.83, 7187.98, 11.0, 73.67),
+    ('N', 1524844800, 6654.73, 6866.35, 0.1786, 1, 6537.98, None, 12.17, 6.0, 1.33, 7.0, None, 12.17, None, None, None),
+    ('S', 1529884800, 2757.5, 2789, 0.11287, 1, 2693, None, 15.0, 3.67, 11.83, 4.67, None, 15.0, None, None, None),
+    ('N', 1530072000, 7096.48, 7357.25, 0.17991, 1, 6956, None, 15.5, 1.5, 9.83, 6.33, None, 15.5, None, None, None),
+    ('N', 1533211200, 7221.23, 7529, 0.16219, 1, 7214, None, 25.0, 0.17, 2.5, 0.33, None, 25.0, None, None, None),
+    ('N', 1534824000, 7389, 7478.73, 0.14289, 1, 7351.75, None, 3.5, 0.83, 0.33, 1.5, None, 3.5, 7505.23, 11.5, 5.83),
+    ('N', 1534939200, 7394.73, 7478.73, 0.14228, 1, 7378.73, None, 2.17, 0.17, 1.33, 0.33, None, 2.17, 7505.23, 12.83, 4.5),
+    ('S', 1536566400, 2881.25, 2912.25, 0.12197, 1, 2867.25, None, 4.0, 1.33, 3.5, 1.5, None, 4.0, None, None, None),
+    ('N', 1536609600, 7454.98, 7693.23, 0.17333, 1, 7394, None, 20.17, 7.17, 4.0, 9.83, None, 20.17, None, None, None),
+    ('N', 1539115200, 7394.5, 7728.25, 0.19465, 10, 5801.96, 0.83, 195.5, 77.17, 24.17, 100.83, 92.0, 7.17, None, None, None),
+    ('S', 1539115200, 2885.88, 2944.38, 0.12861, 9, 2314.77, 1.0, 201.83, 77.17, 23.67, 100.0, 98.0, 23.5, None, None, None),
+    ('N', 1542326400, 6870.5, 7230.6, 0.22851, 7, 5801.96, 3.83, 117.67, 40.0, 12.83, 52.83, 49.83, 12.83, None, None, None),
+    ('S', 1542715200, 2680.75, 2795, 0.16475, 1, 2626, None, 12.5, 3.17, 8.33, 8.33, None, 12.5, 2817.75, 12.5, 103.5),
+    ('N', 1544457600, 6583.25, 7138.48, 0.24588, 5, 5801.96, 7.33, 77.0, 15.33, 3.33, 27.5, 17.83, 17.83, None, None, None),
+    ('S', 1544457600, 2601.38, 2813.5, 0.19041, 5, 2314.77, 7.33, 83.33, 15.33, 19.17, 28.17, 17.83, 17.83, None, None, None),
+    ('N', 1545249600, 6375.56, 6871.48, 0.25711, 4, 5801.96, 1.0, 42.33, 6.17, 9.5, 8.67, 7.17, 7.17, 7138.48, 16.5, 67.83),
+    ('S', 1552233600, 2747.17, 2819.07, 0.13156, 1, 2736.67, None, 3.17, 0.5, None, 1.17, None, 3.17, None, None, None),
+    ('N', 1557619200, 7597.66, 7851.77, 0.16754, 4, 6936.17, 1.67, 52.83, 22.83, 26.17, 26.67, 26.67, 4.83, None, None, None),
+    ('S', 1557619200, 2885.17, 2947.47, 0.13148, 3, 2728.67, 1.67, 39.5, 22.83, 26.0, 25.83, 25.33, 4.67, 2958.67, 11.0, 40.67),
+    ('N', 1565078400, 7415.16, 8016.57, 0.24175, 1, 7349.96, None, 80.33, 19.67, 4.83, 23.17, None, 80.33, None, None, None),
+    ('S', 1565092800, 2858.37, 3025.77, 0.20156, 1, 2810.47, None, 80.17, 19.5, 4.67, 23.0, None, 80.17, None, None, None),
+    ('N', 1569571200, 7767.97, 7949.87, 0.17026, 2, 7460.56, 5.33, 18.5, 6.33, 8.83, 7.33, 10.33, 10.33, 7976.06, 14.83, 20.17),
+    ('S', 1569628800, 2962.47, 3021.97, 0.14115, 2, 2855.07, 4.67, 27.67, 5.67, 8.17, 6.67, 9.67, 9.67, None, None, None),
+    ('S', 1580414400, 3265.66, 3337.55, 0.13434, 1, 3213.95, None, 6.17, 1.17, 5.67, 4.67, None, 6.17, None, None, None),
+    ('N', 1580572800, 9010.41, 9276.69, 0.18711, 1, 8972.85, None, 3.0, 1.33, 2.17, 2.0, None, 3.0, None, None, None),
+    ('S', 1582689600, 3152.74, 3396.86, 0.22828, 15, 2184.24, 1.0, 175.0, 26.0, 29.83, 43.5, 29.83, 5.83, None, None, None),
+    ('N', 1582704000, 8908.86, 9751.57, 0.27219, 12, 6635.8, 1.33, 100.33, 25.83, 29.0, 41.0, 29.5, 5.67, None, None, None),
+    ('N', 1599652800, 11238.79, 12465, 0.35982, 3, 10678.92, 2.33, 83.33, 12.17, 17.83, 22.0, 19.0, 19.0, None, None, None),
+    ('S', 1599652800, 3363.34, 3587.65, 0.25787, 2, 3209.14, 12.0, 61.0, 15.17, 7.5, 26.17, 27.33, 27.33, None, None, None),
+    ('S', 1600790400, 3287.45, 3428.9, 0.2277, 1, 3209.14, None, 14.17, 2.0, 5.5, 5.67, None, 14.17, 3587.65, 20.0, 47.83),
+    ('N', 1603425600, 11681.02, 12255.32, 0.3007, 3, 10956.02, 3.67, 16.83, 10.67, 13.83, 12.0, 12.0, 12.0, None, None, None),
+    ('S', 1604160000, 3279.75, 3470, 0.31164, 1, 3251.44, None, 4.0, 1.33, None, 3.0, None, 4.0, 3549.8, 19.0, 8.33),
+    ('N', 1611014400, 12838.46, 13127.09, 0.25588, 1, 12837.86, None, 1.67, 0.17, 1.17, 0.83, None, 1.67, None, None, None),
+    ('N', 1614052800, 13300.66, 13904.9, 0.27211, 4, 12213.37, 0.33, 49.5, 10.67, 16.83, 16.67, 15.5, 15.5, None, None, None),
+    ('S', 1614110400, 3873.15, 3963.6, 0.19221, 2, 3722.73, 9.0, 20.0, 9.0, 7.33, 10.17, 12.83, 12.83, None, None, None),
+    ('S', 1614945600, 3771.64, 3937.35, 0.23418, 1, 3730.73, None, 6.17, 0.33, 0.83, 0.5, None, 6.17, 3963.6, 17.33, 10.33),
+    ('N', 1620201600, 13579.44, 14076.2, 0.22544, 2, 12922.02, 5.83, 40.5, 8.17, 4.83, 15.33, 19.33, 19.33, None, None, None),
+    ('S', 1631534400, 4484.23, 4550.8, 0.17172, 2, 4270.43, 7.0, 38.33, 17.83, 12.17, 24.17, 10.33, 10.33, None, None, None),
+    ('N', 1631678400, 15403.24, 15707.09, 0.19018, 3, 14380.82, 5.5, 41.5, 19.67, 11.0, 29.67, 30.17, 12.0, None, None, None),
+    ('N', 1633248000, 14778.58, 15412.38, 0.21816, 2, 14380.82, 1.33, 16.5, 1.5, 5.83, 3.83, 4.0, 4.0, 15707.09, 27.17, 23.33),
+    ('S', 1633320000, 4340.44, 4482.65, 0.17295, 1, 4278.35, None, 14.5, 0.5, 4.83, 2.83, None, 14.5, 4550.8, 30.67, 17.67),
+    ('S', 1638273600, 4607.15, 4743.75, 0.1882, 1, 4493.93, None, 16.0, 3.5, 8.33, 6.83, None, 16.0, None, None, None),
+    ('N', 1638288000, 16145.19, 16768.8, 0.21605, 18, 10431.57, 3.0, 749.0, 317.0, 1.0, 533.17, 477.17, 7.0, None, None, None),
+    ('N', 1638547200, 15685.86, 16457.82, 0.26123, 1, 15499.66, None, 24.0, 17.17, 5.33, 18.17, None, 24.0, 16768.8, 11.17, 746.0),
+    ('N', 1639972800, 15604.6, 16457.42, 0.23289, 1, 15499.66, None, 7.5, 0.67, 3.33, 1.67, None, 7.5, None, None, None),
+    ('S', 1640030400, 4555.04, 4751.74, 0.1768, 1, 4553.14, None, 6.83, 0.17, 2.5, 1.67, None, 6.83, None, None, None),
+    ('N', 1641628800, 15595.87, 16569.15, 0.225, 16, 10431.57, 2.33, 704.5, 278.33, 25.17, 494.5, 390.5, 4.0, 16660.79, 10.83, 704.83),
+    ('S', 1641916800, 4651.15, 4817, 0.15902, 12, 3489.69, 8.33, 738.17, 275.0, 19.67, 387.0, 316.83, 20.33, None, None, None),
+    ('S', 1645171200, 4401.95, 4590.4, 0.23041, 3, 4106.54, 3.5, 39.0, 6.0, 10.33, 7.5, 7.5, 7.5, None, None, None),
+    ('N', 1645200000, 14059.14, 15070.12, 0.29132, 4, 12945.22, 3.33, 38.83, 24.83, 10.0, 26.67, 26.0, 7.0, 16660.79, 52.17, 663.5),
+    ('N', 1646798400, 13255.25, 14394, 0.33351, 1, 12945.22, None, 9.67, 6.33, 8.17, 7.33, None, 9.67, 16018.58, 55.67, 621.67),
+    ('S', 1646798400, 4170.7, 4421.3, 0.28795, 1, 4138.03, None, 9.5, 6.33, 8.83, 7.17, None, 9.5, 4590.4, 27.33, 20.17),
+    ('S', 1649390400, 4501.45, 4636.85, 0.17664, 11, 3489.69, 4.17, 613.5, 188.5, 49.0, 236.83, 216.83, 13.5, None, None, None),
+    ('N', 1649448000, 14333.49, 15265.04, 0.24982, 13, 10431.57, 3.17, 433.83, 187.83, 49.83, 300.0, 299.0, 104.83, None, None, None),
+    ('S', 1654977600, 3909.6, 4189.9, 0.22746, 3, 3635.55, 1.67, 59.83, 5.83, 13.0, 13.0, 13.0, 13.0, None, None, None),
+    ('N', 1655236800, 11319.29, 12807.6, 0.35404, 2, 11036.23, 2.0, 44.17, 2.0, 9.67, 9.83, 9.83, 9.83, 12941.71, 12.0, 45.0),
+    ('N', 1656936000, 11534.52, 12226.1, 0.30061, 1, 11357.33, None, 15.33, 1.17, 3.5, 1.5, None, 15.33, None, None, None),
+    ('N', 1661342400, 12906.14, 13723.79, 0.26044, 9, 10431.57, 4.5, 267.17, 50.17, 16.67, 83.17, 78.83, 18.5, None, None, None),
+    ('S', 1661414400, 4181.94, 4325.7, 0.18705, 8, 3489.69, 1.5, 291.5, 49.33, 15.83, 68.17, 61.33, 19.0, None, None, None),
+    ('N', 1663588800, 11732.37, 12867.19, 0.28798, 5, 10431.57, 3.83, 136.33, 24.17, 16.17, 36.17, 29.17, 15.17, 13723.79, 33.83, 241.17),
+    ('S', 1663588800, 3834.04, 4154.94, 0.21557, 4, 3489.69, 3.83, 136.17, 24.17, 16.67, 36.17, 34.5, 34.5, 4325.7, 33.83, 266.33),
+    ('N', 1665662400, 10860.64, 11667.99, 0.34658, 2, 10431.57, 0.17, 12.33, 0.17, 6.0, 0.33, 0.67, 0.67, 13723.79, 57.83, 217.17),
+    ('S', 1665662400, 3611.06, 3807.01, 0.27516, 2, 3489.69, 0.17, 11.33, 0.17, 5.17, 0.33, 0.33, 0.33, 4325.7, 57.83, 242.33),
+    ('N', 1667808000, 10783.82, 11578.8, 0.2707, 1, 10776.6, None, 3.67, 0.17, None, 1.5, None, 3.67, 11684.89, 12.5, 4.0),
+    ('S', 1668081600, 3759.38, 3917.24, 0.21385, 1, 3754.2, None, 0.33, 0.17, None, 0.33, None, 0.33, None, None, None),
+    ('S', 1670760000, 3934.85, 4099.68, 0.18713, 1, 3923.28, None, 2.17, 0.67, None, 2.0, None, 2.17, None, None, None),
+    ('N', 1670774400, 11561.4, 12115.61, 0.24509, 1, 11514.14, None, 2.0, 0.5, None, 2.0, None, 2.0, None, None, None),
+    ('S', 1671595200, 3841.03, 4136.19, 0.17607, 1, 3763.64, None, 42.83, 1.67, 10.83, 19.67, None, 42.83, None, None, None),
+    ('S', 1694592000, 4462.83, 4525.88, 0.11664, 4, 4103.23, 8.5, 68.33, 44.5, 1.5, 50.5, 50.5, 27.33, 4540.45, 11.83, 68.5),
+    ('S', 1695196800, 4445.5, 4516.38, 0.11566, 4, 4103.23, 1.5, 56.33, 37.5, 18.33, 43.5, 43.33, 20.33, 4540.45, 18.83, 61.5),
+    ('N', 1695211200, 15217.51, 15520.79, 0.16851, 4, 14053.89, 1.0, 51.5, 36.33, 14.67, 43.0, 42.67, 16.33, 15628.65, 19.0, 55.17),
+    ('N', 1697904000, 14546.22, 15338.29, 0.22202, 2, 14053.89, 4.67, 18.0, 5.17, 12.67, 11.33, 11.83, 11.83, None, None, None),
+    ('S', 1698148800, 4241.79, 4393.53, 0.16697, 2, 4103.23, 2.33, 16.0, 3.33, 9.33, 8.67, 9.0, 9.0, None, None, None),
+    ('N', 1704686400, 16281.39, 16943.01, 0.15026, 1, 16218.75, None, 10.5, 0.33, 2.83, 0.67, None, 10.5, None, None, None),
+    ('S', 1704700800, 4691.24, 4795.07, 0.10943, 1, 4676.37, None, 3.0, 0.17, 2.67, 0.83, None, 3.0, None, None, None),
+    ('N', 1708473600, 17508.49, 18043.32, 0.17351, 1, 17313.76, None, 2.67, 0.83, 1.83, 1.17, None, 2.67, None, None, None),
+    ('N', 1710590400, 17826.47, 18418.09, 0.16886, 1, 17806.08, None, 4.83, 3.17, 3.5, 4.33, None, 4.83, None, None, None),
+    ('S', 1712520000, 5200.08, 5274.82, 0.13139, 3, 4926.63, 8.0, 37.83, 11.33, 18.33, 18.17, 18.17, 18.17, None, None, None),
+    ('N', 1712592000, 18107.59, 18391.88, 0.16868, 3, 16969.61, 7.5, 37.0, 11.17, 3.5, 17.33, 18.0, 18.0, None, None, None),
+    ('N', 1712937600, 18084.88, 18364.9, 0.1614, 3, 16969.61, 3.5, 33.0, 7.17, 14.17, 13.33, 14.0, 14.0, None, None, None),
+    ('N', 1717516800, 18536.79, 18911.36, 0.14816, 1, 18521.53, None, 1.0, 0.17, None, 0.5, None, 1.0, None, None, None),
+    ('N', 1721404800, 19637.42, 20757.35, 0.18649, 6, 17234.8, 5.17, 110.17, 16.67, 22.5, 25.17, 24.0, 12.33, None, None, None),
+    ('S', 1721808000, 5515.81, 5669.82, 0.12066, 4, 5089.61, 9.17, 55.33, 12.33, 17.83, 20.33, 16.17, 16.17, None, None, None),
+    ('N', 1725868800, 18620.25, 19644.5, 0.22491, 1, 18497.25, None, 9.5, 0.33, 4.17, 2.5, None, 9.5, 19846.25, 14.0, 10.33),
+    ('S', 1725868800, 5454, 5666.25, 0.18344, 1, 5412, None, 8.33, 2.33, 4.17, 2.5, None, 8.33, None, None, None),
+    ('S', 1730592000, 5759.25, 5900.75, 0.17934, 1, 5724.25, None, 3.33, 1.83, None, 3.0, None, 3.33, 5927.25, 16.5, 3.33),
+    ('N', 1730808000, 20154.75, 20788.5, 0.20947, 1, 20107.5, None, 1.17, 0.17, None, 0.67, None, 1.17, None, None, None),
+    ('N', 1732204800, 20708.5, 21340.75, 0.18289, 1, 20675.25, None, 12.5, 6.17, 1.67, 8.17, None, 12.5, None, None, None),
+    ('S', 1734451200, 6050.5, 6105.5, 0.12041, 2, 5800.75, 1.33, 9.17, 3.0, 1.0, 3.33, 5.33, 5.33, None, None, None),
+    ('S', 1734652800, 5869.75, 6102.5, 0.19746, 1, 5800.75, None, 6.33, 0.67, 2.17, 1.0, None, 6.33, None, None, None),
+    ('N', 1735819200, 21467.75, 22098, 0.17474, 2, 20696.25, 8.17, 42.5, 11.0, 3.67, 13.17, 13.83, 13.83, None, None, None),
+    ('S', 1735819200, 5989.25, 6107.5, 0.14221, 2, 5809, 10.67, 20.0, 11.0, 3.67, 13.17, 13.17, 13.17, None, None, None),
+    ('N', 1736784000, 20798.25, 21896.75, 0.19061, 1, 20718.25, None, 8.83, 0.17, 4.33, 2.0, None, 8.83, 22152.5, 27.83, 31.67),
+    ('S', 1736784000, 5839, 6068.25, 0.16016, 1, 5816.5, None, 8.0, 0.17, 4.17, 2.0, None, 8.0, 6107.5, 18.0, 8.83),
+    ('N', 1738612800, 21485.5, 22035.75, 0.1764, 1, 21242.5, None, 9.83, 0.5, 1.0, 0.83, None, 9.83, None, None, None),
+    ('S', 1739044800, 6050, 6147.75, 0.13557, 1, 6014, None, 9.5, 1.17, 1.5, 1.83, None, 9.5, None, None, None),
+    ('N', 1740628800, 21161.75, 22319.75, 0.19246, 10, 16460, 0.83, 117.17, 38.83, 23.5, 56.83, 41.67, 41.67, None, None, None),
+    ('S', 1740643200, 5994.25, 6166.5, 0.15656, 9, 4832, 4.67, 119.0, 38.67, 21.83, 41.5, 41.5, 25.33, None, None, None),
+    ('N', 1743580800, 19535.5, 20536.75, 0.21754, 7, 16460, 0.67, 39.83, 4.67, 9.83, 7.5, 5.33, 5.33, None, None, None),
+    ('S', 1743710400, 5436.25, 5837.25, 0.17631, 5, 4832, 0.67, 38.5, 3.17, 8.5, 6.0, 3.83, 3.83, None, None, None),
+    ('N', 1745308800, 18086, 19256, 0.32342, 1, 18043.75, None, 2.5, 0.17, None, 0.67, None, 2.5, None, None, None),
+    ('S', 1762732800, 6785.25, 6918.5, 0.15639, 2, 6525, 8.67, 32.0, 11.5, 2.5, 14.83, 10.67, 10.67, 6953.75, 11.0, 43.83),
+    ('N', 1762747200, 25461, 26274, 0.21561, 3, 23904.5, 4.33, 79.17, 11.33, 2.33, 15.83, 15.83, 15.83, 26399, 11.17, 156.83),
+    ('N', 1763553600, 24693, 25830, 0.26763, 2, 23904.5, 1.5, 16.17, 2.0, 6.67, 5.33, 5.33, 5.33, 26399, 20.5, 147.5),
+    ('S', 1763568000, 6664.75, 6900.5, 0.20238, 1, 6525, None, 16.0, 1.83, 6.83, 5.17, None, 16.0, 6953.75, 20.67, 34.17),
+    ('S', 1765987200, 6810, 6928.75, 0.13508, 1, 6741.25, None, 5.17, 0.17, 2.0, 1.0, None, 5.17, None, None, None),
+    ('N', 1766016000, 24932, 25870.75, 0.19105, 1, 24901.25, None, 6.83, 0.17, 2.83, 0.67, None, 6.83, None, None, None),
+    ('N', 1767542400, 25385.25, 25935.25, 0.17325, 1, 25385.25, None, 3.17, 0.0, 3.0, 1.0, None, 3.17, None, None, None),
+    ('S', 1767585600, 6907.5, 6994, 0.11893, 1, 6906, None, 2.5, 0.17, 2.17, 0.5, None, 2.5, None, None, None),
+    ('N', 1768968000, 25197.5, 26045.5, 0.21281, 1, 25025, None, 6.5, 0.5, 2.17, 0.67, None, 6.5, None, None, None),
+    ('S', 1769011200, 6904.75, 7036.25, 0.16467, 1, 6837.25, None, 6.67, 0.17, 1.67, 0.33, None, 6.67, None, None, None),
+    ('S', 1769227200, 6933.75, 7017.25, 0.13189, 1, 6893.5, None, 3.67, 1.83, 3.0, 2.5, None, 3.67, None, None, None),
+    ('N', 1770292800, 25028.25, 26349, 0.22816, 4, 22961.5, 0.5, 69.33, 53.67, 16.5, 61.5, 60.17, 4.33, None, None, None),
+    ('S', 1770321600, 6834.5, 7043, 0.15279, 3, 6353.25, 31.17, 69.0, 53.33, 0.17, 61.17, 45.67, 33.0, None, None, None),
+    ('S', 1771444800, 6879.25, 7011.5, 0.16631, 4, 6353.25, 18.17, 55.17, 40.33, 2.83, 48.17, 42.0, 42.0, None, None, None),
+    ('S', 1772524800, 6814, 6983.75, 0.17574, 3, 6353.25, 5.67, 42.33, 27.83, 1.33, 35.67, 35.67, 6.5, 7027.25, 28.0, 43.33),
+    ('S', 1772740800, 6791.75, 6983.75, 0.17336, 3, 6353.25, 3.17, 39.83, 25.33, 11.83, 33.17, 33.17, 4.0, 7027.25, 30.5, 40.83),
+    ('N', 1772812800, 24858.5, 25494.75, 0.22807, 4, 22961.5, 2.33, 38.17, 24.5, 3.67, 26.0, 25.67, 3.17, 26349, 37.5, 40.17),
+    ('S', 1773921600, 6660, 6852, 0.20566, 2, 6353.25, 3.83, 21.17, 11.67, 4.5, 12.83, 4.0, 4.0, 7027.25, 44.17, 27.17),
+    ('N', 1774036800, 24113, 25217.5, 0.23596, 2, 22961.5, 6.83, 18.67, 10.33, 3.17, 11.5, 16.67, 16.67, 26349, 51.67, 26.0),
+    ('N', 1774411200, 24376.5, 25210.5, 0.25211, 3, 22961.5, 1.83, 14.33, 6.0, 9.17, 7.17, 6.83, 6.83, 26349, 56.0, 21.67),
+    ('S', 1774540800, 6587.75, 6814, 0.20762, 2, 6353.25, 1.17, 12.33, 4.5, 6.33, 5.33, 5.67, 5.67, 7027.25, 51.33, 20.0),
+    ('S', 1781049600, 7378.75, 7632.25, 0.16287, 1, 7232.25, None, 5.67, 1.0, 4.83, 2.5, None, 5.67, None, None, None),
+    ('N', 1781121600, 28527.25, 30807.75, 0.26123, 1, 28265.75, None, 4.83, 0.17, 3.17, 1.0, None, 4.83, None, None, None),
+    ('S', 1782676800, 7401.75, 7599.25, 0.1509, 1, 7401.75, None, 8.0, 0.0, 1.5, 1.0, None, 8.0, None, None, None),
+    ('N', 1782705600, 29594.25, 30968, 0.27035, 4, 27201.5, 18.17, 85.5, 30.83, 2.67, 36.17, 35.5, 35.5, None, None, None),
+    ('N', 1783569600, 29505.75, 30599.75, 0.24439, 4, 27201.5, 8.33, 74.5, 20.83, 1.5, 25.67, 22.5, 22.5, 30968, 16.67, 75.5),
+    ('N', 1784505600, 28868.25, 30077.75, 0.25465, 3, 27201.5, 7.67, 24.67, 10.0, 13.33, 11.5, 11.17, 11.17, 30968, 27.5, 64.67),
+    ('S', 1784822400, 7438.25, 7632, 0.13639, 1, 7324, None, 11.17, 6.33, 8.17, 7.17, None, 11.17, None, None, None),
+    ('S', 1787500800, 7691.25, 7838.5, 0.12402, 1, 7575, None, 29.17, 24.17, 5.67, 25.0, None, 29.17, None, None, None),
+    ('N', 1787529600, 29467.75, 30343, 0.19281, 1, 28816.25, None, 28.67, 21.5, 5.33, 21.83, None, 28.67, None, None, None),
+    ('S', 1789358400, 7622.25, 7764.5, 0.12984, 1, 7575, None, 7.33, 2.67, 3.83, 3.0, None, 7.33, 7838.5, 31.67, 7.67),
+    ('N', 1789531200, 29331.25, 29764.75, 0.19526, 1, 29053, None, 1.67, 0.67, 1.67, 0.83, None, 1.67, 30343, 29.83, 5.5),
+    ('N', 1792252800, 29146, 31222, 0.23798, 7, 24926, 13.17, None, 34.33, 11.0, 68.0, 44.5, 24.5, 31366, 11.17, None),
+    ('S', 1792656000, 7676.7, 7836.6, 0.13672, 5, 6856.8, 12.83, None, 54.83, 4.83, 60.33, 36.17, 13.33, None, None, None),
+    ('N', 1793822400, 28468, 30021, 0.26781, 6, 24926, 0.83, None, 16.17, 7.17, 27.0, 18.83, 4.83, 31366, 29.33, None),
+    ('S', 1793923200, 7326.9, 7784, 0.23098, 3, 6856.8, 14.33, None, 40.17, 5.0, 43.17, 17.67, 17.67, 7836.6, 24.83, None),
+    ('N', 1795147200, 26448, 28586, 0.32, 3, 24926, 0.5, None, 0.83, 8.5, 3.5, 3.5, 3.5, 31366, 44.67, None),
+    ('S', 1795161600, 7155.1, 7649.8, 0.23311, 2, 6856.8, 0.5, None, 25.83, 7.17, 28.33, 7.0, 7.0, 7836.6, 39.17, None),
+    ('S', 1796932800, 7062.4, 7425.3, 0.16992, 2, 6856.8, 5.17, 13.83, 5.33, 9.17, 7.0, 7.0, 7.0, None, None, None),
+    ('N', 1796961600, 25830, 27776, 0.29947, 1, 25534, None, 7.67, 5.0, None, 6.33, None, 7.67, None, None, None),
 )
 
 
 def _tickets_seed():
     out = []
-    for m, start, price, target, p14, add, buys, low, add_d, days in PAST_TICKETS:
+    for m, start, price, target, iv, buys, low, add_d, days, low_d, over_d, half_d, plan_d, first_d, top, age, top_d in PAST_TICKETS:
         coin = {"S": "xyz:SP500", "N": "xyz:XYZ100"}[m]
-        out.append({"id": f"{coin}-{start}", "coin": coin, "start": start, "price": price, "target": target, "p14": p14,
-                    "add": add, "buys": buys, "low": low, "add_at": None if add_d is None else start + round(add_d * 86400),
-                    "end": None if days is None else start + round(days * 86400), "upto": start, "past": True,
-                    "hl": days is None, "read": None, "more": []})
-    return {"since": int(time.time()), "list": out}
+
+        def at(d):
+            return None if d is None else start + round(d * 24) * 3600
+        out.append({"id": f"{coin}-{start}", "coin": coin, "start": start, "price": price, "target": target,
+                    "p14": round(_touch_chance(price, target, iv, 14), 3), "add": round(_drop_chance(iv), 3),
+                    "buys": buys, "low": low, "add_at": at(add_d), "end": at(days), "upto": PAST_UNTIL, "past": True,
+                    "hl": start >= PAST_HL, "read": None, "iv": iv, "top": top and [top, at(-age)], "top_end": at(top_d),
+                    "low_at": at(low_d), "over": at(over_d), "half": at(half_d), "plan": at(plan_d), "plan1": at(first_d)})
+    return {"v": TICKETS_V, "since": PAST_UNTIL, "seen": {c: [PAST_UNTIL, None] for c in ("xyz:SP500", "xyz:XYZ100")}, "list": out}
 
 
-def _tickets_join(d):
-    """An older version wrote a ticket for every downtrend: put those that started
-    inside an open one into it."""
-    out, last = [], {}
-    for k in sorted(d["list"], key=lambda k: k["start"]):
-        k.setdefault("more", [])
-        up = last.get(k["coin"])
-        if up and not k["past"] and (not up["end"] or k["start"] < up["end"]):
-            up["more"].append([k["start"], k["price"], k["read"] and k["read"]["score"]])
-        else:
-            out.append(k)
-            last[k["coin"]] = k
-    return {**d, "list": out}
+def _tickets_load(d):
+    """The saved tickets. An older version kept one ticket per market until price was
+    back at its old high: the past ones are replaced by one for every downtrend, its own
+    new ones stay, and what it had noted inside a ticket is found again in the candles."""
+    new = _tickets_seed()
+    if d and d.get("v") == TICKETS_V:
+        # Saved before tickets had steps: the past ones come from the table again, and what
+        # happened to the open ones since then is counted once more from the candles.
+        # New ones without steps get theirs in ticket_check.
+        have = {k["id"] for k in d["list"] if k["past"] and "low_at" in k}
+        d["list"] = [k for k in new["list"] if k["id"] not in have] + [k for k in d["list"] if not k["past"] or k["id"] in have]
+        return d
+    if d:
+        write_text_safe(TICKETS_FILE.with_name("tickets-before.json"), json.dumps(d))
+        new["list"] += [{k: v for k, v in t.items() if k != "more"} for t in d.get("list", [])
+                        if not t["past"] and t["start"] > PAST_UNTIL]
+    return new
 
 
-TICKETS = _tickets_join(read_state(TICKETS_FILE, dict, None) or _tickets_seed())
+TICKETS = _tickets_load(read_state(TICKETS_FILE, dict, None))
 
 
 def open_ticket(coin):
-    return next((k for k in TICKETS["list"] if k["coin"] == coin and not k["end"]), None)
+    """The newest downtrend of a market, or None when price is back at its old high."""
+    k = max((k for k in TICKETS["list"] if k["coin"] == coin), key=lambda k: k["start"], default=None)
+    return k if k and not k["end"] else None
 
 
-def _ticket_follow(k, cs):
-    """Count finished 4h candles that weren't counted yet. True when it changed."""
-    was = k["upto"]
-    for c in cs:
+def open_tickets(coin):
+    """All downtrends that price isn't back from, newest first."""
+    return sorted((k for k in TICKETS["list"] if k["coin"] == coin and not k["end"]), key=lambda k: -k["start"])
+
+
+def _plan_price(k):
+    """The planned profit: the price at which the first buy and one more every DROP_STEP lower,
+    each for the same money, have earned together what the first one alone earns at the old
+    high. Without a lower buy that is the old high itself."""
+    n, p = k["buys"], k["price"]
+    return (n - 1 + k["target"] / p) / sum(1 / (p * (1 - DROP_STEP) ** i) for i in range(n))
+
+
+def _ticket_open(k):
+    """Still something to follow: the old high or the real top isn't back."""
+    return not k["end"] or bool(k.get("top")) and not k.get("top_end")
+
+
+def _ticket_follow(k, cs, down=None):
+    """Count finished 4h candles that weren't counted yet. True when it changed.
+    down = _down_flags(cs), for the end of the 4h downtrend."""
+    was, top = k["upto"], k.get("top")
+    for i, c in enumerate(cs):
         end = c["t"] // 1000 + _TF_SEC["4h"]
-        if k["end"] or end <= k["upto"]:
+        if end <= k["upto"]:
             continue
-        k["upto"], k["low"] = end, min(k["low"], c["l"])
+        if not _ticket_open(k):
+            break
+        k["upto"] = end
+        if top and not k["top_end"] and c["h"] >= top[0]:
+            k["top_end"] = end
+        if k["end"]:
+            continue
+        lower, buys = c["l"] < k["low"], k["buys"]
+        if lower:
+            k["low"], k["low_at"], k["half"] = c["l"], end, None
         # Both in one candle: nobody knows which came first, so the add counts.
         while k["low"] <= k["price"] * (1 - DROP_STEP) ** k["buys"]:
             k["buys"] += 1
             k["add_at"] = k["add_at"] or end
+        added = k["buys"] > buys
+        if added:
+            k["plan"] = None
+        if not k["over"] and down and i > 100 and not down[i]:  # the first 100 are unknown
+            k["over"] = end
+        if not k["half"] and not lower and c["h"] >= (k["low"] + k["target"]) / 2:
+            k["half"] = end
+        if k["buys"] > 1 and not k["plan"] and c["h"] >= _plan_price(k) and not (added and c["c"] < _plan_price(k)):
+            k["plan"], k["plan1"] = end, k.get("plan1") or end
         if c["h"] >= k["target"]:
-            k["end"] = end
+            k["end"], k["half"] = end, k["half"] or end
+            k["plan"], k["plan1"] = k["plan"] or (end if k["buys"] > 1 else None), k.get("plan1") or end
     return k["upto"] != was
+
+
+TOP_DAYS = 60  # the real top is looked for at most this far back
+
+
+def _real_top(cs, i, target):
+    """[price, time] of the highest price since the last 4h uptrend began, at most TOP_DAYS
+    before candle i, when it is over 0.3% above `target`; else None. In 31% of 399 past
+    downtrends it was, typically 1.5% higher and 24 days old."""
+    up, first = _down_flags([{"c": -c["c"]} for c in cs[:i + 1]]), max(0, i - TOP_DAYS * 6)  # mirrored prices: up is down
+    j = i
+    while j > first and not up[j]:
+        j -= 1
+    while j > first and up[j] and up[j - 1]:
+        j -= 1
+    best = max(cs[min(j, max(0, i - 60)):i + 1], key=lambda c: c["h"])
+    return [best["h"], best["t"] // 1000] if best["h"] > target * 1.003 else None
+
+
+def _ticket_new(coin, start, price, target, iv):
+    """A ticket at its start, nothing followed yet."""
+    return {"id": f"{coin}-{start}", "coin": coin, "start": start, "price": price, "target": target,
+            "p14": round(_touch_chance(price, target, iv, 14), 3) if iv else None, "add": round(_drop_chance(iv), 3) if iv else None,
+            "buys": 1, "low": price, "add_at": None, "end": None, "upto": start, "past": False, "hl": True, "read": None,
+            "iv": iv, "top": None, "top_end": None, "low_at": start, "over": None, "half": None, "plan": None, "plan1": None}
+
+
+def _ticket_speed(k):
+    """Quick, normal or slow at the start, by the chance to be back at the real top within 2 weeks."""
+    top, iv = k.get("top"), k.get("iv")
+    return trade_speed(_touch_chance(k["price"], top[0], iv, 14) if top and iv else k["p14"])
 
 
 def _ticket_starts(cs, seen):
@@ -4264,55 +4870,96 @@ def _ticket_starts(cs, seen):
     return out
 
 
+async def _long_4h(session, coin, since):
+    """Finished 4h candles from `since` on, for what lies before the usual 60 days. Raises."""
+    now = time.time()
+    data = await hl_info(session, {"type": "candleSnapshot", "req": {
+        "coin": coin, "interval": "4h", "startTime": int(since) * 1000, "endTime": int(now * 1000)}}, background=True)
+    return [{"t": c["t"], "o": float(c["o"]), "h": float(c["h"]), "l": float(c["l"]), "c": float(c["c"])}
+            for c in data or [] if c["t"] // 1000 + _TF_SEC["4h"] <= now]
+
+
+_TICKET_STEPS = ("iv", "top", "top_end", "low_at", "over", "half", "plan", "plan1")
+
+
+async def _ticket_steps(session, k):
+    """Fill in what a ticket lacks: the real top, and every step when it was saved by the
+    version before. Counted on a copy, so a failed download changes nothing."""
+    # 101 candles more, so that the trend is known from the first one used
+    cs = await _long_4h(session, k["coin"], k["start"] - (TOP_DAYS + 17) * 86400)
+    i = next((i for i, c in enumerate(cs) if c["t"] // 1000 + _TF_SEC["4h"] == k["start"]), None)
+    if i is None:  # Hyperliquid doesn't go back that far any more
+        for f in _TICKET_STEPS:
+            k.setdefault(f, None)
+        k["low_at"] = k["low_at"] or k["start"]
+        return
+    iv = k.get("iv")
+    if iv is None and k["add"]:  # the chance of a lower price was worked out from it
+        iv = round(-math.log(1 - DROP_STEP) / (math.sqrt(7 / 365) * statistics.NormalDist().inv_cdf(1 - k["add"] / 2)), 4)
+    n = _ticket_new(k["coin"], k["start"], k["price"], k["target"], iv)
+    n["top"] = _real_top(cs, i, k["target"])
+    _ticket_follow(n, cs, _down_flags(cs))
+    k.update({f: n[f] for f in (*_TICKET_STEPS, "buys", "low", "add_at", "end", "upto")})
+
+
 async def ticket_check(session, coin, now=None):
     """Follow the open tickets of one market and write new ones. True when changed."""
     now = now or time.time()
     cs = closed_only(await get_candles(session, coin, "4h", live=False, background=True))
     if not cs:
         return False
-    changed = False
-    for k in TICKETS["list"]:
-        if k["coin"] == coin and not k["end"]:
-            changed |= _ticket_follow(k, cs)
-    have = {(k["coin"], t) for k in TICKETS["list"] for t in (k["start"], *(m[0] for m in k["more"]))}
-    seen = TICKETS.setdefault("seen", {}).setdefault(coin, [TICKETS["since"] - TICKET_LATE, None])
-    before = list(seen)
-    starts = _ticket_starts(cs, seen)
-    changed |= seen != before
-    for start, price, target in starts:
-        if (coin, start) in have:
+    changed, down = False, _down_flags(cs)
+    todo = [k for k in TICKETS["list"] if k["coin"] == coin and (_ticket_open(k) or "low_at" not in k)]
+    for k in todo:
+        if "low_at" not in k:
+            try:
+                await _ticket_steps(session, k)
+                changed = True
+            except Exception as e:  # again in 5 minutes
+                print("ticket steps error", coin, type(e).__name__, e)
+    todo = [k for k in todo if "low_at" in k and _ticket_open(k)]
+    first = min((k["upto"] for k in todo), default=now)
+    use, flags = cs, down
+    if cs[0]["t"] // 1000 > first:  # the app was off for a long time
+        use = await _long_4h(session, coin, first - 17 * 86400)
+        flags = _down_flags(use)
+    for k in todo:
+        changed |= _ticket_follow(k, use, flags)
+    seen = TICKETS["seen"].setdefault(coin, [PAST_UNTIL, None])
+    look = list(seen)   # taken over at the end, when every new downtrend has its ticket
+    for start, price, target in _ticket_starts(cs, look):
+        late = now - start > TICKET_LATE
+        # found again later, a start can lie some candles beside the saved one
+        if any(k["coin"] == coin and abs(k["start"] - start) <= (86400 if late else 0) for k in TICKETS["list"]):
             continue
-        inside = next((k for k in TICKETS["list"] if k["coin"] == coin and k["start"] < start
-                       and (not k["end"] or start < k["end"])), None)
         r = o = None
-        if now - start <= TICKET_LATE:
+        if not late:
             try:
                 r = await brain_now(session, coin, max_age=20)
             except Exception as e:
                 print("ticket reading error", coin, type(e).__name__, e)
-            if inside and not r and now - start < TICKET_LATE - 2 * TICKET_EVERY:
-                seen[:] = [start - _TF_SEC["4h"], False]
-                break
-        if inside:
-            inside["more"].append([start, price, r and r["score"]])
-            changed = True
-            continue
-        if r:
-            o = r["odds"]
-        if now - start <= TICKET_LATE:
+            if r and r["old"]:
+                r = None
+            o = r and r["odds"]
             if not o and now - start < TICKET_LATE - 2 * TICKET_EVERY:
-                seen[:] = [start - _TF_SEC["4h"], False]  # option data may still come: again in 5 minutes
+                look = [start - _TF_SEC["4h"], False]  # the data may still come: again in 5 minutes
                 break
-        k = {"id": f"{coin}-{start}", "coin": coin, "start": start, "price": price, "target": target,
-             "p14": round(_touch_chance(price, target, o["iv"], 14), 3) if o else None, "add": o["add"] if o else None,
-             "buys": 1, "low": price, "add_at": None, "end": None, "upto": start, "past": False, "hl": True, "more": [],
-             "read": r and {"t": r["t"], "px": r["px"], "score": r["score"], "label": r["label"],
-                            "parts": [[p["k"], p["v"], p["pts"], p["txt"]] for p in r["parts"]],
-                            "split": next((p["split"] for p in r["parts"] if p.get("split")), None),
-                            "points": dict(BRAIN_W), "rules": BRAIN_RULES}}
-        _ticket_follow(k, cs)
+        k = _ticket_new(coin, start, price, target, o["iv"] if o else None)
+        k["read"] = r and {"t": r["t"], "px": r["px"], "score": r["score"], "label": r["label"],
+                           "parts": [[p["k"], p["v"], p["pts"], p["txt"]] for p in r["parts"]],
+                           "split": next((p["split"] for p in r["parts"] if p.get("split")), None),
+                           "points": dict(BRAIN_W), "rules": BRAIN_RULES}
+        try:
+            await _ticket_steps(session, k)
+        except Exception as e:  # the ticket counts all the same, its real top comes with the next check
+            print("ticket steps error", coin, type(e).__name__, e)
+            _ticket_follow(k, cs, down)
+            for f in ("low_at", "top"):
+                del k[f]
         TICKETS["list"].append(k)
         changed = True
+    changed |= look != seen
+    seen[:] = look
     return changed
 
 
@@ -4336,32 +4983,139 @@ async def ticket_loop(app):
 
 
 def _ticket_table(rows, now):
-    """Per speed: trades, how many are back, typical days, how many took over 60
-    days (of those that started longer ago); then what the two chances said and what happened."""
+    """Per speed: trades, how many are back at the real top, typical days, how many took over
+    60 days (of those that started longer ago); then what the two chances said and what
+    happened, and how many came back sooner than the usual time said at the start."""
     out = {"speeds": {}, "said": {}}
+
+    def back(k):
+        return k.get("top_end") if k.get("top") else k["end"]
     for s in ("quick", "normal", "slow"):
-        g = [k for k in rows if trade_speed(k["p14"]) == s]
-        days = sorted((k["end"] or now) - k["start"] if k["end"] else math.inf for k in g)
+        g = [k for k in rows if _ticket_speed(k) == s]
+        days = sorted(back(k) - k["start"] if back(k) else math.inf for k in g)
         mid = (days[(len(days) - 1) // 2] + days[len(days) // 2]) / 2 if days else math.inf
         known = [k for k in g if now - k["start"] > 60 * 86400]
-        long = sum(not k["end"] or k["end"] - k["start"] > 60 * 86400 for k in known)
-        out["speeds"][s] = {"n": len(g), "back": sum(bool(k["end"]) for k in g), "days": None if mid == math.inf else mid / 86400,
+        long = sum(not back(k) or back(k) - k["start"] > 60 * 86400 for k in known)
+        out["speeds"][s] = {"n": len(g), "back": sum(bool(back(k)) for k in g), "days": None if mid == math.inf else mid / 86400,
                             "known": len(known), "long": long}
     for name, said, at, limit in (("old", "p14", "end", 14 * 86400), ("add", "add", "add_at", 7 * 86400)):
         # only once the time is over, or the quick successes would count first
         g = [k for k in rows if k[said] is not None and now - k["start"] > limit]
         out["said"][name] = {"n": len(g), "said": statistics.fmean(k[said] for k in g) if g else None,
                              "was": sum(bool(k[at]) and k[at] - k["start"] <= limit for k in g) / len(g) if g else None}
+    g = [(k, _usual_days(k["price"], k["target"], k["iv"]) * 86400) for k in rows if k.get("iv")]
+    g = [k["end"] is not None and k["end"] - k["start"] <= u for k, u in g if now - k["start"] > u]
+    out["said"]["usual"] = {"n": len(g), "said": 0.5, "was": sum(g) / len(g) if g else None}
     return out
 
 
 async def api_tickets(request):
     """All tickets, newest first, with the table for the past ones and the new ones."""
     now, rows = time.time(), sorted(TICKETS["list"], key=lambda k: -k["start"])
-    return web.json_response({
+    res = web.json_response({
         "since": TICKETS["since"], "past": _ticket_table([k for k in rows if k["past"]], now),
-        "new": _ticket_table([k for k in rows if not k["past"]], now),
-        "rows": [{**k, "speed": trade_speed(k["p14"])} for k in rows]})
+        "new": _ticket_table([k for k in rows if not k["past"]], now), "usual": USUAL, "gaps": PAST_GAPS,
+        "rows": [{**k, "speed": _ticket_speed(k), "goal": _plan_price(k)} for k in rows]})
+    res.enable_compression()  # 400 rows since 2005
+    return res
+
+
+# ---- Usual time back up to a price ----
+# USUAL[0] x N ^ USUAL[1] days, N = how far away the price is in normal daily moves (option
+# volatility / square root of 252). Made on the 256 downtrends of 2005 to 2017 and checked
+# on 2018 to 2026: half of them were back sooner and half later, at the start as well as on
+# every later day of a fall, and it fits the real top, the way half back and the planned
+# profit too. The numbers here are from all years; the earlier ones were 3.49 and 1.67.
+USUAL = (3.42, 1.70)
+
+
+def _usual_days(px, level, iv):
+    return USUAL[0] * (math.log(level / px) / (iv / math.sqrt(252))) ** USUAL[1] if level > px else 0.0
+
+
+# ---- The open falls of one market, for the ladder, the steps and the chart ----
+WALL_DAYS = 56           # option walls are shown this far ahead
+FALLS_DAYS = 400         # finished falls stay on the chart this long
+_walls_ahead_memo = {}   # symbol -> ((data date, day, _opened_day), rows)
+
+
+def _walls_ahead(chain, day, opened):
+    """[[expiry, call wall, its open contracts, put wall, its open contracts, ends at the New
+    York open?], ...] for every expiry of the next WALL_DAYS. Same rules as _wall_levels."""
+    first, last, byexp = day.isoformat(), (day + dt.timedelta(days=WALL_DAYS)).isoformat(), {}
+    for exp, cp, strike, oi, _ in chain["rows"]:
+        if first <= exp <= last:
+            d = byexp.setdefault(exp, {"C": {}, "P": {}})
+            d[cp][strike] = d[cp].get(strike, 0) + oi
+    days, out = {dt.date.fromisoformat(e) for e in byexp}, []
+    for exp in sorted(byexp):
+        e = dt.date.fromisoformat(exp)
+        am = chain["sym"] in AM_SETTLED and _is_monthly(e, days)
+        if am and e == opened:
+            continue
+        row = [exp]
+        for side in "CP":
+            k = max(byexp[exp][side], key=byexp[exp][side].get, default=None)
+            n = byexp[exp][side].get(k, 0)
+            row += [k if n else None, n]
+        out.append(row + [am])
+    return out
+
+
+async def _falls_walls(coin):
+    """{date, spot, rows: _walls_ahead, near/week/month: walls and max pain} from saved option
+    data only, or None when there is none that is recent."""
+    chain = await load_chain(_opt_symbol(coin))
+    now = _utc_now()
+    if not chain or (now.date() - dt.date.fromisoformat(chain["date"])).days > OPT_ALERT_MAX_DAYS:
+        return None
+    day, opened = _option_day(now), _opened_day(now)
+    tag, (old, rows) = (chain["date"], day, opened), _walls_ahead_memo.get(chain["sym"], (None, None))
+    if old != tag:
+        rows = await asyncio.to_thread(_walls_ahead, chain, day, opened)
+        _walls_ahead_memo[chain["sym"]] = (tag, rows)
+    levels = await _brain_walls_of(chain, day, opened)
+    return {"date": chain["date"], "spot": chain["spot"], "rows": rows,
+            **{m: {k: levels[m][k] for k in ("expiry", "call_wall", "put_wall", "max_pain")}
+               for m, _, _ in BRAIN_EXPIRIES if not levels[m].get("error")}}
+
+
+async def _chain_iv(coin):
+    """The volatility options are priced at, from recent saved data, or None."""
+    chain = await load_chain(_opt_symbol(coin))
+    if coin not in OPT_DAILY or not chain or (_utc_now().date() - dt.date.fromisoformat(chain["date"])).days > OPT_ALERT_MAX_DAYS:
+        return None
+    if _brain_iv_memo.get(chain["sym"], (None,))[0] != chain["date"]:
+        _brain_iv_memo[chain["sym"]] = (chain["date"], await asyncio.to_thread(_atm_iv, chain))
+    return _brain_iv_memo[chain["sym"]][1]
+
+
+def _worth():
+    """How many days of waiting 1% more profit is worth to the owner."""
+    v = _f(SETTINGS.get("percent_days"))
+    return v if v and 0.5 <= v <= 1000 else 20.0  # 20 is what the owner said on 28 Dec 2026
+
+
+async def api_falls(request):
+    """GET ?coin= -> the falls of a market that are open or began in the last FALLS_DAYS, newest
+    first, with option volatility, usual time and walls. POST {days} -> what 1% more is worth."""
+    if request.method == "POST":
+        v = _f((await request.json()).get("days"))
+        if v is None or not 0.5 <= v <= 1000:
+            return web.json_response({"error": "Enter a number of days from 0.5 to 1000."}, status=400)
+        SETTINGS["percent_days"] = v
+        save_settings()
+        return web.json_response({"worth": _worth()})
+    coin = request.query.get("coin", "")
+    if not re.fullmatch(r"[\w:.-]{1,40}", coin):
+        return web.json_response({"error": "unknown market"}, status=400)
+    since = time.time() - FALLS_DAYS * 86400
+    rows = sorted((k for k in TICKETS["list"] if k["coin"] == coin and "low_at" in k and (_ticket_open(k) or k["start"] > since)),
+                  key=lambda k: -k["start"])
+    return web.json_response({
+        "coin": coin, "t": int(time.time()), "iv": await _chain_iv(coin), "usual": USUAL, "worth": _worth(), "step": DROP_STEP,
+        "falls": [{**{f: v for f, v in k.items() if f != "read"}, "speed": _ticket_speed(k), "goal": _plan_price(k)} for k in rows],
+        "walls": await _falls_walls(coin)})
 
 
 # ---------- 🕒 Sessions: who moved the market, and with or against the trend ----------
@@ -4808,6 +5562,8 @@ def make_app():
         web.get("/api/records", api_records),
         web.get("/api/brainmoment", api_brain_moment),
         web.get("/api/tickets", api_tickets),
+        web.get("/api/falls", api_falls),
+        web.post("/api/falls", api_falls),
         web.get("/api/sessions", api_sessions),
         web.get("/api/brainscore", api_brain_score),
         web.get("/api/brainpoints", api_brain_points),

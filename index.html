@@ -85,7 +85,7 @@
   .brhero{display:flex;align-items:baseline;gap:9px;margin-top:2px;}.brhero b:first-child{font-size:34px;line-height:1.1;letter-spacing:-.5px;}.brhero b+b{font-size:17px;}.brhero span{margin-left:auto;color:var(--muted);font-size:12px;}
   .brscale{position:relative;height:6px;border-radius:3px;margin:11px 0 7px;background:linear-gradient(90deg,#ef535099 0 30%,#ef535040 30% 42.5%,#2a3447 42.5% 57.5%,#26a69a40 57.5% 70%,#26a69a99 70%);}
   .brscale i{position:absolute;top:-4px;width:4px;height:14px;margin-left:-2px;border-radius:2px;background:#fff;box-shadow:0 0 0 2px #121824;}
-  .brsub{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;}.brsub b{color:var(--text);font-weight:600;}
+  .brold{margin:6px 0;padding:8px 10px;border:1px solid #ffb300;border-radius:8px;font-size:12.5px;line-height:1.45;}.brsub{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;}.brsub b{color:var(--text);font-weight:600;}
   .brsec{display:flex;align-items:baseline;justify-content:space-between;margin:16px 0 3px;color:var(--muted);font-size:12px;font-weight:600;}
   .brsec button,.brlink{background:none;border:0;padding:4px 0;color:#7fb0ff;font:inherit;font-size:12px;font-weight:500;cursor:pointer;}
   #brPop details.brf{border-top:1px solid var(--border);padding:0;}
@@ -104,6 +104,22 @@
   .brwhy{display:grid!important;grid-template-columns:auto 1fr;gap:4px 12px;padding-top:3px;}.brwhy b{font-weight:500;}.brwhy i{font-style:normal;text-align:right;}
   .brdpal{margin-top:12px;padding-top:10px;border-top:1px solid var(--border);}.dprow{display:grid;grid-template-columns:34px 1.35fr 1fr 1fr 1fr;gap:5px;align-items:center;margin-top:7px;}.dprow button{min-height:36px;padding:0 3px;font:inherit;font-size:12px;white-space:nowrap;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:var(--rs);cursor:pointer;}.dprow button.on{color:var(--text);border-color:#2f6fe4;background:#1f3a6b;}
   .brdep{grid-column:1/-1;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;}.brdep th{font-weight:400;text-align:right;vertical-align:bottom;padding:2px 0 4px 8px;}.brdep td{text-align:right;padding:4px 0 4px 8px;border-top:1px solid var(--border);}.brdep th:first-child,.brdep td:first-child{text-align:left;padding-left:0;}
+  /* the price ladder: prices left, the bar true to scale, names right. One colour per kind, the same as on the chart */
+  .fal{position:relative;margin:4px 0 2px;}.fal svg{position:absolute;left:60px;top:0;}
+  .far{position:absolute;left:0;right:0;height:28px;display:grid;grid-template-columns:56px 42px minmax(0,1fr) auto;align-items:center;padding:0 4px 0 0;border:0;border-radius:var(--rs);background:none;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer;font-variant-numeric:tabular-nums;}
+  .far:hover,.far.on{background:#ffffff0b;}.far b{justify-self:end;font-weight:600;}.far span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}.far em{padding-left:8px;font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap;}
+  .far.px b{padding:1px 5px;margin-right:-5px;border-radius:4px;background:#fff;color:#0b0f16;font-weight:700;}.far.px span{font-weight:600;}
+  .far.old b,.far.top b,.far.goal b{color:#e6b450;}.far.sig b{color:#7fb0ff;}.far.call b{color:#ef7a77;}.far.put b{color:#4dbdb1;}
+  .fadet{margin:6px 0 4px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);}
+  .fawor{display:flex;flex-wrap:wrap;align-items:center;gap:7px;}.fawor button{width:34px;height:32px;border:1px solid var(--border2);border-radius:var(--rs);background:none;color:var(--text);font-size:17px;cursor:pointer;}
+  .fach{display:flex;flex-wrap:wrap;gap:6px;}.fach button,.tkhd>button{min-height:32px;padding:0 11px;border:1px solid var(--border2);border-radius:var(--rs);background:none;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;}.fach button.on{color:#fff;background:#26334d;}
+  /* one fall step by step: date, dot on a line, what happened; hollow = still to come */
+  .fat{display:grid;grid-template-columns:auto 12px minmax(0,1fr);gap:0 10px;color:var(--muted);font-size:12.5px;line-height:1.45;}.fat b{color:var(--text);font-weight:600;}
+  .fat i{font-style:normal;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;}.fat>div{padding-bottom:9px;}
+  .fat u{position:relative;text-decoration:none;}.fat u::before{content:"";position:absolute;left:5px;top:0;bottom:0;width:2px;background:var(--border2);}.fat u:first-of-type::before{top:9px;}.fat u:last-of-type::before{bottom:auto;height:9px;}
+  .fat u::after{content:"";position:absolute;left:1px;top:4px;width:10px;height:10px;box-sizing:border-box;border:2px solid #5d6b85;border-radius:50%;background:#121824;}.fat u.on::after{border-color:#26a69a;background:#26a69a;}.fat u.goal::after{border-color:#e6b450;}.fat u.on.goal::after{background:#e6b450;}.fat u.sub::after{left:3px;top:6px;width:6px;height:6px;border-color:#8b95a7;background:#8b95a7;}
+  .tkhd>button{padding:0 13px;font-size:17px;color:var(--text);}.tkhd>button:disabled{opacity:.3;}#tkGrid svg{display:block;cursor:pointer;}
+  .tkkey{display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:4px;}.tkkey i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2.5px;vertical-align:-1px;box-sizing:border-box;}
   .brcnt{height:5px;border-radius:3px;background:var(--border);overflow:hidden;}.brcnt i{display:block;height:100%;}
   /* pages are underlined, choices inside a page are one quiet strip */
   .brmain{display:flex;gap:20px;margin:-4px 0 12px;border-bottom:1px solid var(--border);}
@@ -321,7 +337,7 @@
     .pop select,.pop input{padding:10px;font-size:16px;}
     .pop input[type=checkbox]{width:20px;height:20px;padding:0;}
     .cx{font-size:18px;padding:8px 10px;margin:-6px -6px -6px 0;}
-    #brPop{max-height:74vh;}.brpc{display:none;}#brRange{flex:1;}.brt{min-height:36px;}#brPop .brf>summary{min-height:42px;font-size:14px;}.brt{font-size:14px;}.brfull{grid-template-columns:1fr auto;gap:2px 12px;}.brfull>span{grid-column:1/-1;margin-bottom:7px;}.brfull>span:empty{display:none;}.brtabs button{padding:8px 7px;}.brrowh{flex-wrap:wrap;}.brrowh .brtabs button{padding:7px 9px;}
+    #brPop{max-height:74vh;}.brpc{display:none;}#brRange{flex:1;}.brt{min-height:36px;}#brPop .brf>summary{min-height:42px;font-size:14px;}.far{font-size:13.5px;}.fach button{min-height:36px;}.brt{font-size:14px;}.brfull{grid-template-columns:1fr auto;gap:2px 12px;}.brfull>span{grid-column:1/-1;margin-bottom:7px;}.brfull>span:empty{display:none;}.brtabs button{padding:8px 7px;}.brrowh{flex-wrap:wrap;}.brrowh .brtabs button{padding:7px 9px;}
     .mut{font-size:12.5px;}.pop label{font-size:12.5px;}.wlrow{padding:12px 6px;}.wlrow .wx{padding:6px 10px;}
     .btnrow .add{padding:11px 8px;font-size:14px;}
     .lv{padding:11px 6px;}
@@ -385,18 +401,19 @@
     <div id="brBody">Loading…</div>
     <details class="brf"><summary><span>How the Brain counts</span></summary><div class="brfb">
       <p style="margin:0"><b>The number</b> goes from −100 to +100. +100 = everything favours buying here, −100 = everything is against it. From +40 in a running downtrend it says Buy zone.</p>
-      <p style="margin:0"><b>Trend vs EMA, up to <b data-w="trend" data-x="1"></b>.</b> Follows your method: a new downtrend on 4h or 1h, whichever you pick at the top, adds <b data-w="trend" data-x="0.6"></b>, and <b data-w="trend" data-x="1"></b> once price is a full average day's range below where it started. It counts as long as the downtrend lasts. No downtrend adds 0. The average day's range is the one from when the downtrend started, so the level does not move. On SPX and NDX you see it as Lower buy level.</p>
-      <p style="margin:0"><b>Option levels, up to ±<b data-w="options" data-x="1"></b>.</b> Daily walls count most (half), then weekly (a third), then monthly (a sixth). Close to a put wall adds points, close to a call wall takes them away. A put wall that price has fallen through stops helping, but does not count against buying. Max pain pulls towards itself and has its own line, up to 40% of these points, so you see what you are paid for. "Close" means within an average day's range. NDX uses its own options only. QQQ stays on the chart, but no longer changes the number. On the monthly expiry day the options that end at the New York open no longer count after it.</p>
+      <p style="margin:0"><b>Trend vs EMA, up to <b data-w="trend" data-x="1"></b>.</b> Follows your method: a downtrend on 4h or 1h, whichever you pick at the top, adds <b data-w="trend" data-x="1"></b> from its first candle until it ends. No downtrend adds 0. It no longer waits for a lower price, because on 392 past downtrends waiting earned less than buying at the start.</p>
+      <p style="margin:0"><b>Option levels, up to ±<b data-w="options" data-x="1"></b>.</b> Daily walls count most (half), then weekly (a third), then monthly (a sixth). Close to a put wall adds points, close to a call wall takes them away. A put wall that price has fallen through stops helping, but does not count against buying. Max pain pulls towards itself and has its own line, up to 40% of these points, so you see what you are paid for. "Close" means within an average day's range. NDX uses its own options only. QQQ stays on the chart, but no longer changes the number. On the monthly expiry day the options that end at the New York open no longer count after it. On old option data of SPY and QQQ, 2008 to 2025, option levels did not show where price would go. Their points are your choice, not a tested setting.</p>
       <p style="margin:0"><b>Order-book walls, up to ±<b data-w="walls" data-x="1"></b>.</b> Compares orders waiting to buy and to sell within 1% of price, smoothed over about 2 minutes.</p>
       <p style="margin:0"><b>Fills, up to ±<b data-w="fills" data-x="1"></b>.</b> Compares aggressive buying and selling in the last 4 hours.</p>
       <p style="margin:0"><b>Whales, up to ±<b data-w="whales" data-x="1"></b>.</b> Compares big buys and sells in the last 24 hours. Needs at least 3.</p>
       <p style="margin:0"><b>Price action, up to ±<b data-w="action" data-x="1"></b>.</b> Counts how often Trend vs EMA turned up or down in the past 4 hours on 5m, and how long each trend lasted. More downtrend than uptrend adds points, like your method. It starts at 0 points, on trial: History, What works, judges it, so you can decide later if it earns points.</p>
-      <p style="margin:0"><b>Bounce, up to <b data-w="bounce" data-x="1"></b>.</b> SPX and NDX only. It can only add points, never take them away. Looks at the 4h candles for a sharp, one-way drop, which was followed by a slightly better day than normal on average. When the strength rose above +1 in a 4h downtrend, price was on average about 0.4% higher 24 hours later, against 0.1% for other moments in a 4h downtrend (268 cases on SPX and NDX index and futures prices, January 2019 to December 2026). It was higher 56% of the time, against 53%, and the worst case was almost 10% lower. That lead is small and can be luck. On 2019 to July 2024 alone it was only 0.2% against 0.1%. If there is an effect, it lasts about a day, so it is about the moment to buy or add, not the bigger direction. It has 0 points until you give it some under Points.</p>
-      <p style="margin:0"><b>Sessions, up to ±<b data-w="sessions" data-x="1"></b>.</b> SPX and NDX only, and only in a 4h downtrend. Looks at the last three finished sessions. New York selling while Asia and London hold up adds points. New York rising while Asia and London sell takes points away. Every session is measured against its own usual move. Since 2018, price was on average about 0.6% higher 5 days after a plus and 0.2% lower after a minus (2,673 session ends on SPX and NDX, many of them in the same drops). From 1999 to 2017 it made no difference, so it can be luck and starts with few points. It changes three times a day, when a session ends.</p>
+      <p style="margin:0"><b>Bounce, up to <b data-w="bounce" data-x="1"></b>.</b> SPX and NDX only. It can only add points, never take them away. Looks at the 4h candles for a sharp, one-way drop. When its strength was above +1 in a 4h downtrend, price was on average 0.28% higher a day later, against 0.05% at other moments in a downtrend. After 5 trading days it was 0.63% against 0.28% (SPX and NDX, 2005 to 2026). That lead is small, and since 2018 it was weaker. On 6 other stock indexes, 2005 to 2020, it showed no effect at all. So it starts at 0 points. It is still shown, saved and judged. Weekends and US holidays don't count in it.</p>
+      <p style="margin:0"><b>Sessions, up to ±<b data-w="sessions" data-x="1"></b>.</b> SPX and NDX only, and only in a 4h downtrend. Looks at the last three finished sessions. New York selling while Asia and London hold up is a plus. New York rising while Asia and London sell is a minus. Every session is measured against its own usual move. Since 2018 a plus was followed by better days than a minus, but from 2005 to 2017 it was the other way round. So it starts at 0 points. It is still shown, saved and judged.</p>
       <p style="margin:0"><b>The chance to get back up</b> (SPX and NDX) is separate from the number. It uses the standard formula for reaching a price, with the volatility that options are priced at and the market's long-run rise of 4.6% a year. Checked on 2,800 market days since 2013: when it said about 50%, price got there 58% of the time within 30 days; about 65%, 67%; about 80%, 80%. The 2-week chances also held up on 2019 to 2026: said about 29%, happened 26%; 54%, 55%; 75%, 74%. The 90-day chances turned out too low. A crash can still break it.</p>
-      <p style="margin:0"><b>What moves the chance.</b> On past data, the 4h signal and options did not move it in a reliable way, sessions helped only since 2018, and walls, fills and whales have no past data. So every tool starts at 0. The app compares its saved readings with what price did in the next 24 hours, and lets a tool count only after 60 days and when luck is very unlikely. The limit is strict because with a looser one, even random numbers often looked useful. This can take a year or longer, and some tools may never count.</p>
+      <p style="margin:0"><b>What moves the chance.</b> On past data, the 4h signal, options and sessions did not move it in a reliable way, and walls, fills and whales have no past data. So every tool starts at 0. The app compares its saved readings with what price did in the next 24 hours, and lets a tool count only after 60 days and when luck is very unlikely. The limit is strict because with a looser one, even random numbers often looked useful. This can take years, and some tools may never count. Two tools that say the same thing share one effect. Readings before a weekend or US holiday are left out, because price hardly moves then.</p>
+      <p style="margin:0"><b>Prices and usual times</b> (SPX and NDX) don't change the number either. The usual time to a price comes from how far away it is, counted in normal daily moves from option prices. In 401 past downtrends half were sooner and half later. The ladder, the steps of each fall and the old highs on the chart all use it. Tap a price to see how it was counted.</p>
       <p style="margin:0">A tool with no data counts as 0. You choose how much each tool counts under Points. That is a judgement, not a tested setting.</p></div></details>
-    <div style="border-top:1px solid var(--border);padding-top:6px"><button class="brlink" id="brHide">Hide the number from the chart</button></div>
+    <div style="border-top:1px solid var(--border);padding-top:6px"><button class="brlink" id="brHide" style="margin-right:18px">Hide the number from the chart</button><button class="brlink" id="faTog"></button></div>
   </div>
   <div data-tab="hist">
     <div class="brtabs" id="brView"><button data-v="time" class="on">Moments</button><button data-v="score">What works</button><button data-v="tick">Tickets</button><button data-v="ses">Sessions</button></div>
@@ -514,6 +531,8 @@
     <option value="month">Monthly (3rd Friday)</option>
   </select>
   <label class="ck" id="opQqqRow" style="display:none;margin-top:10px"><input type="checkbox" id="opQqq">Also show QQQ levels, converted to this chart</label>
+  <label class="ck" style="display:flex;margin-top:10px"><input type="checkbox" id="waTog">Walls of the next 8 weeks, right of the candles</label>
+  <div id="waTab" style="margin-top:6px"></div>
   <div class="mut" style="margin-top:6px">max pain · call/put walls · gamma flip — each gets its own alert switch in 🔔 · monthly = biggest open interest, most structural</div>
   <div class="mut wn" id="opWarn" style="margin-top:6px"></div>
   <button class="go" id="opGo">Show levels</button>
@@ -733,7 +752,8 @@ function onTMove(e){if(tool==="cursor"||!touchPt)return;e.preventDefault();touch
 function onTEnd(e){if(tool==="cursor"||!touchPt)return;e.preventDefault();const{t,price}=touchPt;touchPt=null;placePoint(t,price);drawOverlay();}
 function drawCrosshair(pt){const el=document.getElementById("chart"),W=el.clientWidth,H=el.clientHeight;octx.save();octx.strokeStyle="#aab4c4";octx.lineWidth=1;octx.setLineDash([3,3]);octx.beginPath();octx.moveTo(pt.x,0);octx.lineTo(pt.x,H);octx.moveTo(0,pt.y);octx.lineTo(W,pt.y);octx.stroke();octx.setLineDash([]);octx.strokeStyle="#1f6feb";octx.lineWidth=2;octx.beginPath();octx.arc(pt.x,pt.y,9,0,7);octx.stroke();octx.fillStyle="#1f6feb";octx.beginPath();octx.arc(pt.x,pt.y,2.5,0,7);octx.fill();octx.font="11px ui-monospace,monospace";octx.textAlign="center";const pt2=(pt.price||0).toFixed(2),pw=octx.measureText(pt2).width+10;octx.fillStyle="#1f6feb";octx.fillRect(W-pw,pt.y-9,pw,18);octx.fillStyle="#fff";octx.fillText(pt2,W-pw/2,pt.y+4);const d=new Date(pt.t*1000),tt=`${String(d.getUTCMonth()+1).padStart(2,"0")}-${String(d.getUTCDate()).padStart(2,"0")} ${String(d.getUTCHours()).padStart(2,"0")}:${String(d.getUTCMinutes()).padStart(2,"0")}`,tw=octx.measureText(tt).width+10;let tx=Math.max(tw/2,Math.min(pt.x,W-tw/2));octx.fillStyle="#1f6feb";octx.fillRect(tx-tw/2,H-18,tw,18);octx.fillStyle="#fff";octx.fillText(tt,tx,H-5);octx.textAlign="left";octx.restore();}
 async function createFib(p1,p2){const ratios=FIB,fib_prices=fibPrices(p1.price,p2.price);const l=await(await fetch("/api/levels",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({coin,kind:"fib",p1:{t:Math.round(p1.t),price:p1.price},p2:{t:Math.round(p2.t),price:p2.price},price:p2.price,ratios,fib_prices,direction:"cross",alert_enabled:false})})).json();levels.push(l);drawOverlay();renderAlerts();offerAlert(l,l.kind==="fib"?"Fib added":"Line added");}
-function drawOverlay(){if(!octx)return;const el=document.getElementById("chart");octx.clearRect(0,0,el.clientWidth,el.clientHeight);placeBrain();if(chartClean)return;drawBrainStrip();
+let _yKey="";const yKey=()=>bars.length?`${yAt(bars.at(-1).close)}|${yAt(bars.at(-1).close*1.01)}`:"";
+function drawOverlay(){if(!octx)return;_yKey=yKey();const el=document.getElementById("chart");octx.clearRect(0,0,el.clientWidth,el.clientHeight);placeBrain();if(chartClean)return;drawBrainStrip();
   Object.values(zoneState||{}).forEach(z=>{if(!z.band)return;const y1=yAt(z.band.hi),y2=yAt(z.band.lo);if(y1==null||y2==null)return;octx.fillStyle="rgba(38,166,154,0.10)";octx.fillRect(0,Math.min(y1,y2),el.clientWidth,Math.abs(y2-y1));});
   inds.filter(i=>i.type==="trend50"&&shown(i)&&i._trend).forEach(ind=>{const t=ind._trend,H=el.clientHeight,w=bars.length>1?Math.max((xAt(bars[1].time)-xAt(bars[0].time)),2):6;for(let i=0;i<bars.length;i++){if(!t.up[i]&&!t.dn[i])continue;const x=xAt(bars[i].time);if(x==null)continue;octx.fillStyle=t.up[i]?"rgba(38,166,154,0.10)":"rgba(239,83,80,0.10)";octx.fillRect(x-w/2,0,w,H);}});
   inds.filter(i=>i.type==="ics"&&shown(i)&&i._ics).forEach(ind=>{const c=ind._ics,col=c.dir>0?"#26a69a":c.dir<0?"#ef5350":"#888888";const ax=xAt(c.firstT),bx=xAt(c.lastT),px=xAt(c.projT),auy=yAt(c.upStart),buy=yAt(c.upEnd),puy=yAt(c.upProj),aly=yAt(c.loStart),bly=yAt(c.loEnd),ply=yAt(c.loProj);if([ax,bx,auy,buy,aly,bly].some(v=>v==null))return;octx.save();octx.fillStyle=col+"22";octx.beginPath();octx.moveTo(ax,auy);octx.lineTo(bx,buy);octx.lineTo(bx,bly);octx.lineTo(ax,aly);octx.closePath();octx.fill();octx.strokeStyle=col;octx.lineWidth=2;octx.setLineDash([]);octx.beginPath();octx.moveTo(ax,auy);octx.lineTo(bx,buy);octx.stroke();octx.beginPath();octx.moveTo(ax,aly);octx.lineTo(bx,bly);octx.stroke();if(px!=null){octx.setLineDash([3,3]);octx.beginPath();octx.moveTo(bx,buy);octx.lineTo(px,puy);octx.stroke();octx.beginPath();octx.moveTo(bx,bly);octx.lineTo(px,ply);octx.stroke();octx.setLineDash([]);}octx.restore();});
@@ -746,12 +766,13 @@ function drawOverlay(){if(!octx)return;const el=document.getElementById("chart")
       // last COMPLETED session -> extend hi/lo to the right edge (the breakout levels)
       if(idx===ind._session.length-(ind._session.at(-1).live?2:1)){octx.setLineDash([2,3]);octx.beginPath();octx.moveTo(x2,yh);octx.lineTo(W,yh);octx.moveTo(x2,yl);octx.lineTo(W,yl);octx.stroke();octx.setLineDash([]);octx.fillText(bx.hi.toFixed(2),W-52,yh-2);octx.fillText(bx.lo.toFixed(2),W-52,yl+11);}});
     octx.restore();});
+  drawFalls();drawWalls();
   levels.filter(l=>l.coin===coin&&l.kind==="line").forEach(l=>drawLine(l,l.color||"#1f6feb",l.alert_enabled,false));levels.filter(l=>l.coin===coin&&l.kind==="fib").forEach(drawFib);if(pending&&preview){if(pending.type==="fib")drawFib({ratios:FIB,fib_prices:fibPrices(pending.p1.price,preview.price),p1:pending.p1,p2:preview,color:"#1f6feb"});else drawLine({type:pending.type,p1:pending.p1,p2:preview},"#1f6febcc",false,true);}if(measureState)drawMeasure(measureState);if(touchPt)drawCrosshair(touchPt);
   {const sp=bars.length>1?xAt(bars[1].time)-xAt(bars[0].time):0,W=el.clientWidth;if(sp>=26){octx.save();octx.font="10px ui-monospace,monospace";octx.textAlign="center";for(let i=0;i<bars.length;i++){const b=bars[i],x=xAt(b.time),y=yAt(b.high);if(x==null||y==null||x<-30||x>W+30)continue;const pct=b.open?(b.close-b.open)/b.open*100:0;octx.fillStyle=b.close>=b.open?"#26a69a":"#ef5350";octx.fillText((pct>=0?"+":"")+pct.toFixed(1)+"%",x,y-6);}octx.restore();}}
   updateMeasureBtn();}
 /* coalesce redraws/indicator recomputes into one per frame so live ticks + pan/zoom don't starve the UI */
 let _rafQ=false,_rafRefresh=false;
-function scheduleDraw(refresh){if(refresh)_rafRefresh=true;if(_rafQ)return;_rafQ=true;requestAnimationFrame(()=>{_rafQ=false;if(_rafRefresh){_rafRefresh=false;refreshAll();}drawOverlay();});}
+function scheduleDraw(refresh){if(refresh)_rafRefresh=true;if(_rafQ)return;_rafQ=true;requestAnimationFrame(()=>{_rafQ=false;if(_rafRefresh){_rafRefresh=false;refreshAll();}drawOverlay();requestAnimationFrame(()=>{if(yKey()!==_yKey)scheduleDraw();});});}
 function setTool(t){tool=t;document.querySelectorAll("#tools b").forEach(x=>x.classList.toggle("on",x.dataset.t===t));overlay.style.cursor=t==="cursor"?"default":"crosshair";const tch=document.getElementById("touch");if(tch)tch.style.pointerEvents=(IS_TOUCH&&t!=="cursor")?"auto":"none";pending=null;preview=null;touchPt=null;document.getElementById("tools").classList.remove("open");document.getElementById("drawBtn").classList.toggle("on",t!=="cursor");updHint();drawOverlay();}
 function clearMeasure(){measureState=null;updHint();drawOverlay();}
 function updateMeasureBtn(){updHint();}
@@ -818,7 +839,7 @@ function goPop(){const type=document.getElementById("pType").value,params={};doc
 /* ---- levels ---- */
 async function loadLevels(){levels=await(await fetch("/api/levels")).json();redraw();document.getElementById("obBtn").classList.toggle("on",obActive());}
 function redraw(){Object.values(pLines).forEach(p=>{try{cs.removePriceLine(p);}catch(e){}});for(const k in pLines)delete pLines[k];levels.filter(l=>l.coin===coin&&l.kind!=="line"&&l.kind!=="fib"&&l.kind!=="confluence"&&l.kind!=="score").forEach(draw);drawOverlay();renderAlerts();}
-const draw=l=>pLines[l.id]=cs.createPriceLine({price:l.price,color:l.color||"#1f6feb",lineWidth:1,lineStyle:LC.LineStyle.Dashed,lineVisible:!chartClean,axisLabelVisible:!chartClean,title:(l.alert_enabled?"🔔 ":"")+shortNote(l.note,isPhone())});
+const draw=l=>pLines[l.id]=cs.createPriceLine({price:l.price,color:l.color||"#1f6feb",lineWidth:1,lineStyle:LC.LineStyle.Dashed,lineVisible:!chartClean,axisLabelVisible:!chartClean,title:(l.alert_enabled?"🔔 ":"")+shortNote(l.note,isPhone()||waN!=null)});
 /* "📌 QQQ Put Wall 2026-12-28" -> "QQQ Put Wall 28 Dec"; the date is dropped on phones. The saved note is unchanged. */
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 function shortNote(n,tiny){n=n||"";if(n.startsWith("📌"))return(tiny?n.replace("Gamma Flip","Flip").replace("Max Pain","Pain").replace(" Wall",""):n).replace(/^📌\s*/,"").replace(/\s*(\d{4})-(\d\d)-(\d\d)$/,(m,y,mo,d)=>tiny?"":` ${+d} ${MON[mo-1]}`);if(n.startsWith("📊"))return tiny?n.replace(/^📊\s*/,"").split(" · ")[0]:n;return tiny&&n.length>16?n.slice(0,15)+"…":n;}
@@ -990,7 +1011,7 @@ async function drawOptionLevels(){
         qq=" + QQQ (lighter lines)";
       }
     }
-    renderAlerts();
+    renderAlerts();faLoad(true);
     const g=d.net_gex!=null?` · GEX ${d.net_gex}M ${d.net_gex>=0?"🟢 long-γ":"🔴 short-γ"}`:"";
     toast(d.stale?`⚠️ ${d.stale} Showing saved data from ${d.data_date}.${qq}`:`${d.underlying} ${d.expiry}${qq} · data from ${d.data_date}${g}`);
   }catch(e){toast("couldn't load option levels");}
@@ -1098,16 +1119,16 @@ async function brainTick(){
   }catch(e){}
   brainDraw();scheduleDraw();
 }
-function brainReset(){brain=null;brainHist=[];brainAt=brainHistAt=0;placeBrain();if(brIsOpen()){brainDraw();brAlerts();dpAlerts();if(brTab==="hist")brHistory();}brainTick();}
+function brainReset(){brain=null;faSel=null;brainHist=[];brainAt=brainHistAt=0;placeBrain();if(brIsOpen()){brainDraw();brAlerts();dpAlerts();if(brTab==="hist")brHistory();}brainTick();}
 function brainDraw(){
   const e=document.getElementById("brain"),b=document.getElementById("brBody");
   if(!brain){b.textContent="Loading…";brHtml="";return;}
   brain.parts.forEach(p=>document.querySelectorAll(`#brPop [data-w="${p.k}"]`).forEach(q=>q.textContent=Math.round(p.max*q.dataset.x)));
   if(brTab==="pts")brPtsSum();
-  const col=brCol(brain.score);e.style.setProperty("--bc",col);e.textContent=`🧠 ${sgn(brain.score)}${isPhone()?"":" "+brain.label}${brain.tf==="1h"?" · 1h":""}`;
+  const col=brCol(brain.score);e.style.setProperty("--bc",col);e.textContent=`🧠 ${sgn(brain.score)}${isPhone()?"":" "+brain.label}${brain.tf==="1h"?" · 1h":""}${brain.old?" · old":""}`;
   const html=`<div class="brhero"><b style="color:${col}">${sgn(brain.score)}</b><b style="color:${col}">${escH(brain.label)}</b><span>${escH(nameOf(brain.coin))}</span></div>
-    <div class="brscale" title="−100 = everything is against buying, +100 = everything favours it. The colours change at −40, −15, +15 and +40."><i style="left:${(Math.max(-100,Math.min(100,brain.score))+100)/2}%"></i></div>${brThen()}
-    <div class="brsec"><span>What to expect</span></div>${brCount()}${brLevel()}${brDepth()}${brLower()}${brOdds()}${brTrip()}${brSesBox()}${brTools()}`;
+    <div class="brscale" title="−100 = everything is against buying, +100 = everything favours it. The colours change at −40, −15, +15 and +40."><i style="left:${(Math.max(-100,Math.min(100,brain.score))+100)/2}%"></i></div>${brain.old?`<div class="brold" role="status"><b>Old candles.</b> Hyperliquid sends no new ones since ${brTime(brain.old)}, so this number can be wrong. No Brain alerts and no saved readings until it works again.</div>`:""}${brThen()}
+    ${brOwn()?faHalf():""}${!brOwn()||faBad&&!fa?`<div class="brsec"><span>What to expect</span></div>${brCount()}${brLevel()}${brDepth()}${brLower()}${brOdds()}${brTrip()}${brSesBox()}`:!fa||fa.coin!==brain.coin?`<div class="mut" style="padding:12px 0">Loading prices…</div>`:`${faLadder()}<div class="brsec"><span>What to expect</span></div>${brCount()}${brTrip()}${faFollow()}${brSesBox()}`}${brTools()}`;
   if(html===brHtml&&b.firstElementChild)return;
   const at=b.contains(document.activeElement)&&document.activeElement.closest("[data-id]"),id=at&&at.dataset.id;
   brHtml=html;b.innerHTML=html;
@@ -1116,8 +1137,9 @@ function brainDraw(){
 /* one line that opens on tap; what is open stays open when the numbers refresh */
 let brHtml="";const brOpened=new Set();
 const brFold=(id,name,val,body)=>`<details class="brf" data-id="${id}" ${brOpened.has(id)?"open":""} ontoggle="brOpened[this.open?'add':'delete']('${id}')"><summary><span>${name}</span>${val?`<span>${val}</span>`:""}</summary><div class="brfb">${body}</div></details>`;
+const brRaw=(id,name,val,body)=>body;
 const brBase=(id,name,body)=>`<details data-id="${id}" ${brOpened.has(id)?"open":""} ontoggle="brOpened[this.open?'add':'delete']('${id}')"><summary>${name}</summary><div>${body}</div></details>`;
-const brOwn=()=>["xyz:SP500","xyz:XYZ100"].includes(brain.coin),brDim=t=>`<em>${t}</em>`;
+const brOwnC=c=>["xyz:SP500","xyz:XYZ100"].includes(c),brOwn=()=>brOwnC(brain.coin),brDim=t=>`<em>${t}</em>`;
 /* one line per tool. All bars share one scale, so the longest bar moved the number most */
 let brWhys=localStorage.hl_brain_why==="1";
 function brWhyAll(){brWhys=!brWhys;try{localStorage.hl_brain_why=brWhys?"1":"0";}catch(e){}brOpened.forEach(k=>k.startsWith("t-")&&brOpened.delete(k));brainDraw();}
@@ -1136,7 +1158,7 @@ function placeBrain(){
   if(y==null){e.style.display="none";return;}
   const H=el.clientHeight-ts().height();
   e.style.display="inline-flex";e.classList.toggle("old",Date.now()-brainAt>60000);
-  e.style.right=chart.priceScale("right").width()+6+"px";
+  const box=waBox();e.style.right=(box?el.clientWidth-box[0]:chart.priceScale("right").width())+6+"px";
   e.style.top=el.getBoundingClientRect().top+Math.max(4,Math.min(H-34,y-31))+"px";
 }
 /* saved readings as a thin strip along the bottom, green = favoured buying */
@@ -1161,52 +1183,53 @@ function brCount(){
     <div>${n===was?"The same as 6 candles ago.":`${up?"Rising":"Falling"}: it was ${was} six candles ago.`} Your signal comes when ${need} of the last 50 candles closed under the EMA 50.${near&&brain.tf==="4h"?` When it rose to 30, a downtrend started within 10 days in 93 of 121 past cases, typically 24 hours later. That says when your signal comes, not that price will rise.`:""}${later}</div>`);
 }
 /* how long a trade from here usually takes, and the chance of the next add; not part of the number */
-const BRSP={quick:["Quick","#26a69a","about 7 days","8%"],normal:["Normal","#e6b450","about 30 days","32%"],slow:["Slow","#ef5350","about 80 days","67%"]};
+const BRSP={quick:["Quick","#26a69a","about 1 week","6%"],normal:["Normal","#e6b450","about 3½ weeks","26%"],slow:["Slow","#ef5350","about 10 weeks","54%"]};
 const brP=p=>{if(p==null)return"no data";const n=Math.round(p*100);return n<5?"under 5%":n>95?"over 95%":n+"%";},spTag=s=>s?`<b style="color:${BRSP[s][1]}">${BRSP[s][0]}</b>`:"";
 const brTrips=()=>{const two=["xyz:SP500","xyz:XYZ100"],T=two.map(c=>brain.trips&&brain.trips[c]);return[T,T[two.indexOf(brain.coin)]];};
 const brTwo=rows=>`<table class="brdep" style="margin:0"><thead><tr><th></th>${["xyz:SP500","xyz:XYZ100"].map((c,i)=>`<th>${c===brain.coin?`<b>${["SPX","NDX"][i]}</b>`:["SPX","NDX"][i]}</th>`).join("")}</tr></thead><tbody>${rows.map(([n,f])=>`<tr><td>${n}</td>${brTrips()[0].map(t=>`<td style="white-space:nowrap">${t?f(t):"not yet"}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 /* chance of the next add at 2.5% lower */
-function brLower(){
+function brLower(raw){
   if(!brOwn())return"";const me=brTrips()[1];
-  return brFold("add",`2.5% lower${me?` ${brDim(fp(Math.round(me.add_px)))}`:""}`,me?`${brP(me.add)} ${brDim("within a week")}`:brDim("no data yet"),`${brTwo([["2.5% lower within a week",t=>`<b>${brP(t.add)}</b>`],["That price",t=>fp(Math.round(t.add_px))]])}
-    <div>It comes from option prices only and does not change your number. On 56 past trades it said 31% on average and it happened in 32%. In single years it was up to about 10 points off, both ways. Moving the adds because of it did not earn more.</div>`);
+  return(raw?brRaw:brFold)("add",`2.5% lower${me?` ${brDim(fp(Math.round(me.add_px)))}`:""}`,me?`${brP(me.add)} ${brDim("within a week")}`:brDim("no data yet"),`${brTwo([["2.5% lower within a week",t=>`<b>${brP(t.add)}</b>`],["That price",t=>fp(Math.round(t.add_px))]])}
+    <div>It comes from option prices only and does not change your number. On 400 past downtrends since 2005 it said 31% on average and it happened in 31%. In single years it was up to about 10 points off, both ways. Moving the adds because of it did not earn more.</div>`);
 }
 function brTrip(){
   if(!brOwn())return"";
   const[T,me]=brTrips(),any=T.some(t=>t&&t.speed),nm=brain.coin==="xyz:SP500"?"SPX":"NDX";
-  const say=!me?"The option data for this isn't there yet.":me.speed==="quick"?`<b>${nm}</b>: the old high is close. Trades like this were usually over soon, but they also earned less.`:me.speed==="normal"?`<b>${nm}</b>: expect some weeks. About 1 in 3 trades like this took over 60 days.`:me.speed==="slow"?`<b>${nm}</b>: expect months. The old high is far away, so it earned more when price got back.`:me.drop?`<b>${nm}</b>: price is already at the old high.`:`<b>${nm}</b>: no 4h downtrend now. Quick, normal or slow shows when one starts.`;
+  const say=!me?"The option data for this isn't there yet.":me.speed==="quick"?`<b>${nm}</b>: the old high is close. Downtrends like this were usually over soon, but they also earned less.`:me.speed==="normal"?`<b>${nm}</b>: expect some weeks. About 1 in 4 downtrends like this took over 60 days.`:me.speed==="slow"?`<b>${nm}</b>: expect two or three months, and about half took over 60 days. The old high is far away, so it earned more when price got back.`:me.drop?`<b>${nm}</b>: price is already at the old high.`:`<b>${nm}</b>: no 4h downtrend now. Quick, normal or slow shows when one starts.`;
   return brFold("trip","Quick or slow trade",!me?brDim("no data yet"):me.speed?`${BRSP[me.speed][0]}${brDim(`, ${BRSP[me.speed][2]}`)}`:brDim(me.drop?"at the old high":"no downtrend"),`<div>${say}</div>
-    ${brTwo([["Trade",t=>t.speed?`<b>${BRSP[t.speed][0]}</b>`:t.drop?"at the old high":"no downtrend"],...(any?[["Old high within 2 weeks",t=>t.speed?`<b>${brP(t.p14)}</b>`:""],["Past trades like it took",t=>t.speed?BRSP[t.speed][2]:""]]:[])])}
-    <div>From the 4h trend. It does not change your number.</div>
-    ${brBase("trip2","What this is based on",`Quick = over 50% chance to be back within 2 weeks. Normal = 25 to 50%. Slow = under 25%.
-    <br>• 56 trades from 4h downtrend starts, 2018 to 2026, with an add every 2.5% lower, sold at the high before the drop. Quick: 13 trades, typically 7 days, ${BRSP.quick[3]} took over 60 days. Normal: 28 trades, 30 days, ${BRSP.normal[3]}. Slow: 15 trades, 80 days, ${BRSP.slow[3]}.
-    <br>• 216 older signals on daily prices, 1999 to 2017, came out in the same order.
-    <br>• SPX and NDX mostly fall together, so the 56 trades are only 26 separate periods.
-    <br>• It mostly shows how far away the old high is, compared with how much the market moves. It does not say that now is a better moment to buy.
-    <br>• The old high stays the same until price is back there, also when the downtrend is over. The days were counted from the start of the downtrend. The chance here is for the price now, so the word can change while price moves.
-    <br>• Every new trade is saved under History, Tickets, so you can see if this keeps working.`)}`);
+    ${brTwo([["Trade",t=>t.speed?`<b>${BRSP[t.speed][0]}</b>`:t.drop?"at the old high":"no downtrend"],...(any?[["Old high within 2 weeks",t=>t.speed?`<b>${brP(t.p14)}</b>`:""],...(T.some(t=>t&&t.speed&&t.top)?[["Real top",t=>t.speed?t.top?fp(Math.round(t.top)):"the same":""],["Real top within 2 weeks",t=>t.speed?brP(t.ptop):""]]:[]),...(T.some(t=>t&&t.speed&&t.said!=null)?[["Said at the start",t=>t.speed&&t.said!=null?brP(t.said):""]]:[]),["Past ones like it took",t=>t.speed?BRSP[t.speed][2]:""]]:[])])}
+    <div>From the 4h trend. The time runs until price is back at the real top, which is the old high in 7 of 10 falls. It does not change your number.</div>
+    ${brBase("trip2","What this is based on",`Quick = over 50% chance at the start to be back at the real top within 2 weeks. Normal = 25 to 50%. Slow = under 25%.
+    <br>• Real top = the highest price since the last 4h uptrend began, at most 60 days before the start. The old high looks back only 10 days. With the real top the word put past falls in the right order a bit more often, 66 instead of 64 of 100.
+    <br>• 401 downtrends on 4h, SPX and NDX, 2005 to 2026. Quick: 51, typically 7 days, ${BRSP.quick[3]} took over 60 days. Normal: 199, 25 days, ${BRSP.normal[3]}. Slow: 151, 72 days, ${BRSP.slow[3]}.
+    <br>• Since 2018 alone: quick 8 days, normal 20, slow 68.
+    <br>• The chance itself held up: it said 35% on average and 36% were back at the old high within 2 weeks.
+    <br>• SPX and NDX mostly fall together, so there are fewer separate cases than it seems.
+    <br>• It mostly shows how far away the top is, compared with how much the market moves. It does not say that now is a better moment to buy.
+    <br>• Every new 4h downtrend has its own old high and its own word. The word is the one from the start and stays. The chance is for the price now.
+    <br>• Every new downtrend is saved under History, Tickets, so you can see if this keeps working.`)}`);
 }
-/* one average day's range below the start of the running downtrend; explains the trend points */
-function brLevel(){
+/* one average day's range below the start of the running downtrend; gives no points.
+   WAIT: gain per downtrend at the start, waiting for the level, how many reached it, days the others took */
+const WAIT=[3.97,3.24,.51,8];
+function brLevel(raw){
   const l=brain.level;if(!brOwn()||!l)return"";
-  const left=l.days-l.day,at=l.at,tr=brain.parts.find(p=>p.k==="trend"),
+  const left=l.days-l.day,at=l.at,
     where=at?`Price is there now${l.away<-.05?`, ${(-l.away).toFixed(1)}% below it`:""}.`:l.hit?`Reached on ${new Date(l.hit*1000).toLocaleString([],{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}. Price is now ${l.away.toFixed(1)}% above it.`:`Not reached yet. Price must fall ${Math.max(.1,l.away).toFixed(1)}% more.`,
-    time=l.day>l.days?`The ${l.days} trading days after the start are over.`:left?`Day ${l.day} of ${l.days} after the start, ${left} trading day${left===1?"":"s"} left.`:`Last of the ${l.days} trading days after the start.`,
-    pts=at&&tr&&tr.max&&tr.v===1?` That is why Trend gives its full ${tr.max} points.`:"";
-  return brFold("lvl",`Lower buy level ${brDim(fp(l.level))}`,at?"There now":l.hit?`Reached${brDim(`, now ${l.away.toFixed(1)}% above`)}`:`${Math.max(.1,l.away).toFixed(1)}% lower`,`<div>One average day's range below the start (${fp(l.start)}). ${where} ${time}${pts}</div>
-    ${brBase("lvl2","What happened in past cases",`73 SPX and NDX signals since 1999, on daily prices${brain.tf==="1h"?". They stand in for the 4h signal, not for 1h":" standing in for the 4h signal"}.
-    <br>• In 41 of 73, price closed at this level within 10 trading days. In 32 it did not.
-    <br>• Bought there, those 41 rose 7.9% on average to the high before the drop, or to today's price if still open. Bought at the signal, the same 41 rose 5.1%.
-    <br>• In half of them price still fell another 2.5% or more, so it is not the bottom.
-    <br>• Buying only here and skipping the other 32 made less per signal: 4.4%, against 4.8% for buying at the signal. The gap is small and can be luck.
-    <br>So it is a better price when it comes, but not a proven signal and no reason to skip the first buy.`)}`);
+    time=l.day>l.days?`The ${l.days} trading days after the start are over.`:left?`Day ${l.day} of ${l.days} after the start, ${left} trading day${left===1?"":"s"} left.`:`Last of the ${l.days} trading days after the start.`;
+  return(raw?brRaw:brFold)("lvl",`Lower buy level ${brDim(fp(l.level))}`,at?"There now":l.hit?`Reached${brDim(`, now ${l.away.toFixed(1)}% above`)}`:`${Math.max(.1,l.away).toFixed(1)}% lower`,`<div>One average day's range below the start (${fp(l.start)}). ${where} ${time} It gives no points. It is a place for an add, not a reason to wait with the first buy.</div>
+    ${brBase("lvl2","What happened in past cases",`392 downtrends on 4h, SPX and NDX, 2005 to 2026${brain.tf==="1h"?". They say nothing about 1h":""}.
+    <br>• In about half of them price closed at this level within 2 weeks.
+    <br>• The other half were typically back at the old high after ${WAIT[3]} days. Whoever waited missed them.
+    <br>• Buying at the start earned ${WAIT[0]}% per downtrend. Waiting for this level earned ${WAIT[1]}%, with a missed one counted as 0. It was the same in 2005 to 2017 and in 2018 to 2026.`)}`);
 }
 /* how deep past drops went after a downtrend with Bounce over +1; not part of the number */
-function brDepth(){
+function brDepth(raw){
   const d=brain.depth,b=x=>`<b>${x}</b>`;if(!brOwn()||!d)return"";const next=d.levels.find(l=>!l.hit);
   const when=new Date(d.t*1000).toLocaleString([],{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}),
     row=(l,i)=>`<tr><td>${b(fp(l.price))}</td><td>${l.hit?"reached":l.away<.05?"here now":`${l.away.toFixed(1)}% lower`}</td><td>${d.shares[0][i]}%</td></tr>`;
-  return brFold("dep",`Depth levels${next?` ${brDim("next "+fp(next.price))}`:""}`,next?next.away<.05?"There now":`${next.away.toFixed(1)}% lower`:"All reached",`<div>How far price usually falls within 5 trading days after a 4h setup. Setup on ${when} at ${b(fp(d.price))}, ${d.day?`trading day ${d.day} of 5`:"5 trading days to go"}.</div>
+  return(raw?brRaw:brFold)("dep",`Depth levels${next?` ${brDim("next "+fp(next.price))}`:""}`,next?next.away<.05?"There now":`${next.away.toFixed(1)}% lower`:"All reached",`<div>How far price usually falls within 5 trading days after a 4h setup. Setup on ${when} at ${b(fp(d.price))}, ${d.day?`trading day ${d.day} of 5`:"5 trading days to go"}.</div>
     <table class="brdep"><thead><tr><th>Price</th><th>From now</th><th>Past drops that stopped above it</th></tr></thead><tbody>${d.levels.map(row).join("")}</tbody></table>
     <div>About 1 in 10 went below all three. Lowest since the setup: ${fp(d.low)}. You can get a message for each under Alerts, at the top.</div>
     ${brBase("dep2","What this is based on",`Setup = Bounce closes above +1 while the 4h trend is down. The levels are 1, 2 and 3 average day's ranges below the price at that moment and stay fixed.
@@ -1214,15 +1237,16 @@ function brDepth(){
     <br>• On any day in 2019 to 2026 the shares were about the same (53%, 78%, 90%). So the levels show the normal size of falls, not something special about this setup.
     <br>• They count from the setup. They do not change when a level is reached or days pass.
     <br>• The worst drop went 24% below the setup price in 5 days. No sign was found that tells in advance which drops go deep.
-    <br>• Lower buy level is a different thing: one average day's range below the ${b("start of the downtrend")}, where Trend gives its full points. Depth levels start from the later ${b("Bounce setup")} and give no points.`)}`);
+    <br>• Lower buy level is a different thing: one average day's range below the ${b("start of the downtrend")}, with no points. Depth levels start from the later ${b("Bounce setup")} and give no points.`)}`);
 }
 /* chance of getting back to the high before the drop; not part of the number */
 function brOdds(){
   const o=brain.odds;if(!o)return"";const lbl=o.drop?"the high before this drop":"the 10-day high",
     low=`1 in 5 chance of a fall to ${fp(o.low)} (−${((1-o.low/brain.px)*100).toFixed(1)}%) within 30 days`;
   const nm=`${o.drop?"Old high":"10-day high"} ${brDim(fp(o.target))}`;
-  if(o.p30==null)return brFold("odds",nm,"There now",`<div>Price is at ${lbl}. ${low}.</div>`);
-  return brFold("odds",nm,`${brP(o.p14)} ${brDim("within 2 weeks")}`,`<div>Chance to get back to <b>${fp(o.target)}</b>, ${lbl}:</div><div class="brodd3">${[[o.p14,"2 weeks"],[o.p30,"30 days"],[o.p90,"90 days"]].map(([p,n])=>`<div><b>${brP(p)}</b>within ${n}</div>`).join("")}</div><div>${low}.</div>${brWhy(o)}`);
+  const old=o.older||[],more=old.length?`<div style="margin-top:4px">Earlier downtrends that price isn't back from yet:</div><table class="brdep"><thead><tr><th>Started</th><th>Old high</th><th>2 weeks</th><th>30 days</th></tr></thead><tbody>${old.slice(0,5).map(([t,p,a,z])=>`<tr><td>${tkDay(t)}</td><td><b>${fp(p)}</b></td><td>${brP(a)}</td><td>${brP(z)}</td></tr>`).join("")}</tbody></table>${old.length>5?`<div>${old.length-5} more under History, Tickets.</div>`:""}`:"";
+  if(o.p30==null)return brFold("odds",nm,"There now",`<div>Price is at ${lbl}. ${low}.</div>${more}`);
+  return brFold("odds",nm,`${brP(o.p14)} ${brDim("within 2 weeks")}`,`<div>Chance to get back to <b>${fp(o.target)}</b>, ${lbl}:</div><div class="brodd3">${[[o.p14,"2 weeks"],[o.p30,"30 days"],[o.p90,"90 days"]].map(([p,n])=>`<div><b>${brP(p)}</b>within ${n}</div>`).join("")}</div><div>${low}.</div>${more}${brWhy(o)}`);
 }
 /* what moves the chance: only effects that were measured, 0 until then */
 function brWhy(o){
@@ -1230,21 +1254,269 @@ function brWhy(o){
   const on=o.tools.filter(t=>t.on).length,st=t=>t.on?`${r1(t.pts)} points`:t.days<o.need?`0, collecting (${t.days} of ${o.need} days)`:"0, no clear effect so far";
   return brBase("odds2",`What moves this chance: ${on} of ${o.tools.length} tools so far`,`<div class="brwhy"><b>Long-run rise</b><i>${r1(o.rise)} points</i>${o.tools.map(t=>`<b>${nm[t.k]}</b><i>${st(t)}</i>`).join("")}</div>`);
 }
+/* ---- 🪜 falls: every price on one ladder, each fall step by step, old highs and coming walls on the chart ----
+   A fall is one 4h downtrend with its own old high, the same record as a ticket. SPX and NDX only; the coming
+   walls work for every market with saved option data. The price is live, the rest comes from /api/falls. */
+let fa=null,faAt=0,faBad=false,faSel=null,faAll=localStorage.hl_ladder==="all",faWhich=null,faShow=localStorage.hl_falls!=="0",waOn=localStorage.hl_walls_ahead==="1",waN=null;
+async function faLoad(now){
+  if(document.hidden||(!now&&fa&&Date.now()-faAt<300000))return;const c=coin;
+  try{const r=await fetch(`/api/falls?coin=${encodeURIComponent(c)}`);if(r.status===404&&(await r.text())==="404: Not Found")throw"old";const d=await r.json();if(c!==coin)return;if(!d.falls)throw 0;fa=d;faAt=Date.now();faBad=false;}catch(e){if(c!==coin)return;faBad=e==="old"?e:true;}
+  waRoom();waTable();if(brIsOpen())brainDraw();scheduleDraw();
+}
+/* only index.html was uploaded: say so instead of showing half of it */
+const faHalf=()=>faBad==="old"&&!fa?`<div class="brold" role="status"><b>Half of the update is missing.</b> This page is new, but the server is still the old one. Upload server.py too and press Redeploy.</div>`:"";
+function faReset(){fa=null;faBad=false;faSel=faWhich=null;faBtn();waTable();faLoad(true);}
+const faPut=(k,v)=>{try{localStorage[k]=v;}catch(e){}};
+/* open falls of this market, newest first */
+const faOpen=()=>fa?fa.falls.filter(k=>!k.end):[],faIv=()=>fa&&(fa.iv||(brain&&brain.coin===fa.coin&&brain.odds&&brain.odds.iv)||(faOpen()[0]||{}).iv)||null;
+/* usual calendar days up to a higher price: half of past falls were sooner, half later */
+const faDays=(px,p,iv,u)=>{u=u||(fa||tk||{}).usual||[3.42,1.7];return p>px&&iv?u[0]*(Math.log(p/px)/(iv/Math.sqrt(252)))**u[1]:0;};
+const faT=d=>d<1?"a day":d<14?`${Math.round(d)} day${Math.round(d)===1?"":"s"}`:d<84?`${Math.round(d/7)} weeks`:d<548?`${Math.round(d/30.4)} months`:`${Math.round(d/365)} years`,faTime=d=>d<1?"under a day":"about "+faT(d);
+const faD=t=>new Date(t*1000).toLocaleDateString("en-GB",{day:"numeric",month:"short",...(Math.abs(t-Date.now()/1000)>300*86400?{year:"numeric"}:{})}),faR=p=>fp(Math.abs(p)<1000?p:Math.round(p)),faPc=(p,px)=>pctS((p/px-1)*100).replace(/(\.\d)\d%/,"$1%");
+/* the chance to touch a price, the same formulas as on the server (_touch_chance, _drop_chance) */
+const faPhi=z=>{const t=1/(1+.3275911*Math.abs(z)/Math.SQRT2),e=(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-z*z/2);return z>=0?1-e/2:e/2;};
+const faUp=(px,p,iv,d)=>{const x=Math.log(p/px),s=iv*Math.sqrt(d/365),m=.046*d/365;return Math.min(1,faPhi((m-x)/s)+Math.exp(Math.min(50,2*m*x/(s*s)))*faPhi((-x-m)/s));};
+const faDown=(px,p,iv,d)=>2*(1-faPhi(Math.log(px/p)/(iv*Math.sqrt(d/365))));
+/* option expiries: "tonight" is the New York day */
+const faNy=()=>new Date().toLocaleDateString("en-CA",{timeZone:"America/New_York"}),faE=e=>new Date(e+"T12:00Z").toLocaleDateString("en-GB",{day:"numeric",month:"short"}),faWd=e=>new Date(e+"T12:00Z").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
+const faUntil=e=>e===faNy()?"until tonight":`until ${faE(e)}`;
+/* how deep past falls went under the signal, in normal daily moves of option prices */
+const FALOW=[[2.35,"Usual low","half stopped above"],[6.24,"Deep low","3 of 4 stopped above"],[15.4,"Very deep low","9 of 10 stopped above"]],faLowAt=(k,n)=>k.price*Math.exp(-n*k.iv/Math.sqrt(252));
+const FAC={old:"#e6b450",top:"#e6b450",goal:"#e6b450",call:"#ef5350",put:"#26a69a",pain:"#f5a623",px:"#fff",sig:"#4f9dff"};
+const faWalls=()=>fa.walls?[["near","daily"],["week","weekly"],["month","monthly"]].filter(q=>fa.walls[q[0]]).map(([m,n])=>({n,...fa.walls[m]})):[];
+/* every line of the ladder: {id, p price, c kind, n name, s note} */
+function faRungs(){
+  const px=brain.px,F=faOpen(),cur=F[0],iv=faIv(),o=brain.odds,R=[],T=p=>p<=px?"there now":iv?"≈ "+faT(faDays(px,p,iv)):faPc(p,px);
+  const add=(id,p,c,n,s,x)=>{if(p>0)R.push({id,p,c,n,s:s||"",...x});};
+  const high={};F.forEach(k=>(high[k.target]=high[k.target]||[]).push(k));
+  const H=Object.values(high).sort((a,b)=>a[0].target-b[0].target),top=fa.falls.filter(k=>k.top&&!k.top_end&&k.top[0]>px).map(k=>k.top).sort((a,b)=>b[0]-a[0])[0];
+  let met=false;
+  H.forEach((g,i)=>{const same=top&&Math.abs(top[0]/g[0].target-1)<.001,when=g.length>1?`${g.length} falls`:faD(g[0].start);met=met||same;
+    if(faAll||i<3||same)add("old"+g[0].start,g[0].target,"old",`${same?"Real top, high":"Old high"} of ${when}`,T(g[0].target),{k:g[0],g,...(same?{top}:{})});});
+  if(top&&!met)add("top",top[0],"top",`Real top of ${faD(top[1])}`,T(top[0]),{top});
+  /* a downtrend that has just begun has no record yet */
+  if(o&&brTf==="4h"&&(o.drop?!F.some(k=>k.target===o.target):!F.length||faAll))add("t10",o.target,o.drop?"old":"t10",o.drop?"Old high":"10-day high",T(o.target));
+  if(cur&&cur.buys>1&&(!cur.plan||faAll))add("goal",cur.goal,"goal","Planned profit",cur.plan?`was there ${faD(cur.plan)}`:T(cur.goal),{k:cur});
+  const W=faWalls().slice(0,faAll?3:1);
+  for(const[f,c,n]of[["call_wall","call","Call wall"],["put_wall","put","Put wall"],...(faAll?[["max_pain","pain","Max pain"]]:[])]){
+    const g={};W.forEach(w=>{if(w[f])(g[w[f]]=g[w[f]]||[]).push(w);});
+    Object.entries(g).forEach(([p,v])=>add(c+p,+p,c,`${n}, ${v.map(w=>w.n).join(" + ")}`,faUntil(v.at(-1).expiry)));}
+  add("px",px,"px","Price now","");
+  const st=fa.step,step=cur?cur.price*(1-st)**cur.buys:px*(1-st);
+  if(cur)add("sig",cur.price,"sig",`Your signal of ${faD(cur.start)}`,`${faPc(px,cur.price)} since`,{k:cur});
+  add("step",step,"step",cur?"Next 2.5% step":"2.5% lower",px<=step?"there now":iv?`${brP(faDown(px,step,iv,7))} in a week`:"",{k:cur});
+  if(cur&&cur.iv){const L=FALOW.map(([n,a,b])=>[faLowAt(cur,n),a,b]).filter(q=>q[0]<Math.min(cur.low,px));(faAll?L:L.slice(0,1)).forEach(([p,a,b])=>add("low"+a[0],p,"low",a,b,{k:cur}));
+    if(faAll&&!fa.falls.some(q=>q.start>cur.start))add("sec",cur.price*.981,"sec","Usual second signal","in 45 of 100 falls",{k:cur});}
+  if(faAll){
+    const d=brain.depth,l=brain.level;
+    if(d)d.levels.forEach((q,i)=>add("dep"+i,q.price,"dep",`Depth level ${i+1}`,q.hit?"reached":`${d.shares[0][i]}% stopped above`));
+    if(l)add("lvl",l.level,"lvl",`Lower buy level${brain.tf==="1h"?", 1h":""}`,l.at?"there now":l.hit?"reached":"");
+    if(o&&o.low)add("r5",o.low,"r5","1 in 5 within 30 days","");
+  }
+  return R.sort((a,b)=>b.p-a.p);
+}
+/* prices stand at their true height on the bar; a name moves aside only when two would overlap */
+function faLadder(){
+  const R=faRungs(),g=28,n=R.length,H=Math.max(faAll?0:252,n*g),hi=R[0].p,lo=R.at(-1).p,Y=p=>g/2+(hi-p)/(hi-lo||1)*(H-g),B=[],y=[];
+  R.forEach((r,i)=>{B.push({v:Y(r.p)-i*g,n:1});while(B.length>1&&B.at(-2).v>B.at(-1).v){const b=B.pop(),a=B.at(-1);a.v=(a.v*a.n+b.v*b.n)/(a.n+b.n);a.n+=b.n;}});
+  B.forEach(b=>{const v=Math.max(g/2,Math.min(H-g/2-(n-1)*g,b.v));for(let j=0;j<b.n;j++)y.push(v+y.length*g);});
+  const f=v=>v.toFixed(1),up=R.filter(r=>r.c==="old").at(-1),yp=Y(brain.px),sel=R.find(r=>r.id===faSel);
+  return`<div class="brsec"><span>Prices, true to scale</span><button data-id="faAll" onclick="faMore()">${faAll?"Show only the main ones":"Show all"}</button></div>
+    <div class="fal" style="height:${H}px"><svg width="38" height="${H}" aria-hidden="true"><rect x="16" y="${f(Y(hi))}" width="6" height="${f(Y(lo)-Y(hi))}" rx="3" fill="#2a3447"/>${up&&up.p>brain.px?`<rect x="16" y="${f(Y(up.p))}" width="6" height="${f(yp-Y(up.p))}" fill="#e6b45055"/>`:""}
+      ${R.map((r,i)=>{const t=f(Y(r.p)),z=f(y[i]),c=FAC[r.c]||"#8b95a7";return`<path d="M0 ${z}L9 ${t}M29 ${t}L38 ${z}" stroke="${c}" stroke-opacity=".45" fill="none"/><path d="M10 ${t}H28" stroke="${c}" stroke-width="${r.c==="px"?4:3}" ${["top","goal"].includes(r.c)?'stroke-dasharray="4 3"':""}/>`;}).join("")}</svg>
+    ${R.map((r,i)=>`<button class="far ${r.c} ${r.id===faSel?"on":""}" style="top:${f(y[i]-g/2)}px" data-id="fa-${r.id}" aria-expanded="${r.id===faSel}" onclick="faTap('${r.id}')"><b>${faR(r.p)}</b><i></i><span>${r.n}</span><em>${r.s}</em></button>`).join("")}</div>
+    ${sel?`<div class="fadet brfb" id="faDet">${faDetail(sel)}</div>`:`<div class="mut" style="margin:2px 0 4px">≈ is the usual time to get there. Tap a price to see what is known about it.</div>`}`;
+}
+function faTap(id){faSel=faSel===id?null:id;brainDraw();const e=faSel&&document.getElementById("faDet");if(e)e.scrollIntoView({block:"nearest",behavior:"smooth"});}
+function faMore(){faAll=!faAll;faPut("hl_ladder",faAll?"all":"main");brainDraw();}
+/* what is known about the way up to a price */
+function faWay(p){
+  const px=brain.px,iv=faIv(),o=brain.odds;if(p<=px)return`<div>Price is there now.</div>`;if(!iv)return`<div>There is no recent option data, so no usual time and no chance.</div>`;
+  const d=faDays(px,p,iv),old=!fa.iv&&!(o&&o.iv),mine=o&&o.p30!=null&&Math.abs(o.target/p-1)<1e-6,c=mine?[o.p14,o.p30,o.p90]:[14,30,90].map(n=>faUp(px,p,iv,n));
+  return`<div>Usually there in <b>${faTime(d)}</b>${d>=14?` (${Math.round(d)} days)`:""}, counted from today. Half of past falls were sooner, half later${d>=2&&d<150?`: 1 in 4 within ${faT(.4*d)}, and 1 in 4 took over ${faT(2.8*d)}`:""}.${old?" There is no recent option data, so this uses the volatility from the day of your newest signal.":""}</div>
+    <div class="brodd3">${c.map((q,i)=>`<div><b>${brP(q)}</b>within ${["2 weeks","30 days","90 days"][i]}</div>`).join("")}</div>${mine?brWhy(o):""}
+    ${brBase("faUse","Where the usual time comes from",`From 401 downtrends on 4h, SPX and NDX, 2005 to 2026.
+    <br>• It depends only on how far away the price is, counted in normal daily moves from option prices. Twice as far usually takes about 3 times as long.
+    <br>• The rule was made on 2005 to 2017 and then checked on 2018 to 2026: 50 of 100 falls were back sooner than said. Asked again on every later day it was 55 of 100.
+    <br>• The same rule also fitted the real top (57), the way half back (53) and the planned profit (58).
+    <br>• How long a fall already lasted made no difference, so the usual day moves on while price stands still.
+    <br>• It is the middle of a wide range, not a promise.`)}`;
+}
+const faBuys=k=>[...Array(k.buys)].map((_,i)=>k.price*(1-fa.step)**i),faEarn=(k,p)=>faBuys(k).reduce((a,b)=>a+(p/b-1)*100,0);
+/* the two goals of one fall: the planned profit is there earlier, the old high earns more */
+function faGoals(k){
+  const px=brain.px,iv=faIv(),b=x=>`<b>${x}</b>`;
+  if(k.buys<2)return`<div>No lower buy in this fall yet, so the planned profit is the old high itself. After a lower buy it moves down.</div>`;
+  const past=px>=k.goal,e0=faEarn(k,past?px:k.goal),eH=faEarn(k,k.target),dG=past||!iv?0:faDays(px,k.goal,iv),dH=iv?faDays(px,k.target,iv):null,more=eH-e0,per=dH==null||more<.05?null:(dH-dG)/more,was=k.plan?`was there ${faD(k.plan)}`:"";
+  const row=(n,p,t,e)=>`<tr><td>${n}</td><td>${b(faR(p))}</td><td>${t}</td><td>${b(e.toFixed(1)+"%")}</td></tr>`;
+  return`<table class="brdep"><thead><tr><th>Goal</th><th>Price</th><th>Usually</th><th>Earns</th></tr></thead><tbody>${row("Planned profit",k.goal,past?was||"there now":`${iv?"≈ "+faT(dG):""}${was?`<br>${was}`:""}`,faEarn(k,k.goal))}${past&&px<k.target?row("Price now",px,"now",e0):""}${row("Old high",k.target,dH==null?"no data":px>=k.target?"there now":"≈ "+faT(dH),eH)}</tbody></table>
+    ${per==null?"":`<div>${past?"From here the":"The"} old high earns ${b(more.toFixed(1)+"%")} more and usually needs ${b(faT(dH-dG))}${past?"":" more"}. That is ${b(per<.95?"under 1 day":`${Math.round(per)} day${Math.round(per)===1?"":"s"}`)} for each extra 1%. You said 1% is worth ${b(fa.worth+(fa.worth===1?" day":" days"))}, so ${per<=fa.worth?`by that ${b("the old high is worth the wait")}.`:past?`by that ${b("the wait is too long for what it adds")}.`:`by that ${b("the planned profit is the better goal")}.`}</div>
+    <div class="fawor">1% more is worth <button data-id="faW0" onclick="faWorth(-1)" aria-label="Fewer days">−</button>${b(fa.worth+(fa.worth===1?" day":" days"))}<button data-id="faW1" onclick="faWorth(1)" aria-label="More days">+</button> of waiting</div>`}
+    <div>Earns = on the money of one buy, without leverage. Counted for a buy at the signal and one every 2.5% lower, all for the same money. Price went low enough for ${b(k.buys)} of them.</div>
+    ${brBase("faG","What happened in past falls",`391 finished downtrends on 4h, SPX and NDX, 2005 to 2026.
+    <br>• 197 of them had at least one lower buy. The planned profit was usually there after 15 days, the old high after 67.
+    <br>• The longest wait was 142 days instead of 1,998. Over 60 days: 3 of 100 falls instead of 27.
+    <br>• But the old high earned far more. In the middle case each extra 1% cost 2 days, and never more than 20.
+    <br>• Lower buys never brought the old high back sooner.`)}`;
+}
+const FAWO=[1,2,3,5,7,10,14,20,30,45,60,90,120,180,365];
+async function faWorth(s){
+  const i=s>0?FAWO.findIndex(v=>v>fa.worth):FAWO.filter(v=>v<fa.worth).length-1;if(i<0)return;const was=fa.worth;fa.worth=FAWO[i];brainDraw();
+  try{const d=await(await fetch("/api/falls",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({days:FAWO[i]})})).json();if(!d.worth)throw 0;}catch(e){if(fa)fa.worth=was;brainDraw();toast("Couldn't save that. Try again.");}
+}
+const faSecond=()=>brBase("faS","Will another signal come first?",`Counted on 399 downtrends on 4h, SPX and NDX, 2005 to 2026.
+    <br>• In 45 of 100 falls another signal came before the old high was back, usually after 19 days and 1.9% lower. In 1 of 5 of those it came at a higher price.
+    <br>• After a quick start 34 of 100, after a normal one 43, after a slow one 50.
+    <br>• Falls without another signal were usually back after 10 days, falls with one after 77.
+    <br>• If none has come after 2 or 3 weeks, one still comes in 61 of 100.`);
+function faTop(top){
+  return`<div>The real top is the highest price since the last 4h uptrend began, at most 60 days before the signal. The old high looks back only 10 days.</div>
+    ${brBase("faTp","What the real top is good for",`Counted on 399 downtrends on 4h, SPX and NDX, 2005 to 2026.
+    <br>• In 31 of 100 falls it was higher than the old high, usually by 1.5%, and 24 days old.
+    <br>• Price was usually there 8 days after the old high. The first buy earned 7.9% instead of 4.4% on average.
+    <br>• Each extra 1% cost 6 more days in the middle case, 22 on average, because a few took very long.
+    <br>• Quick, normal and slow now look at the real top. That put past falls in the right order a bit more often, 66 instead of 64 of 100. It is a small gain.`)}`;
+}
+/* the text under the ladder for the line that was tapped */
+function faDetail(r){
+  const b=x=>`<b>${x}</b>`,px=brain.px,k=r.k,head=`<div>${b(fp(Math.round(r.p*10)/10))} ${r.c==="px"?"":Math.abs(r.p/px-1)<5e-4?"is almost exactly the price now.":`is ${faPc(r.p,px).replace(/[+−]/,"")} ${r.p>=px?"above":"below"} the price now.`}</div>`,bod=(f,t)=>f(1)||`<div>${t}</div>`;
+  if(r.c==="old")return head+(k?`<div>The highest price of the 10 days before your ${r.g.length>1?"signals":"signal"} of ${r.g.map(q=>`${b(faD(q.start))} at ${fp(q.price)}`).reverse().join(" and ")}. Your method sells there.</div>`:"")+faWay(r.p)+(r.top?faTop(r.top):"");
+  if(r.c==="t10")return head+`<div>The highest price of the last 10 days. If a 4h downtrend began now, this would be its old high.</div>`+faWay(r.p);
+  if(r.c==="top")return head+faTop(r.top)+faWay(r.p);
+  if(r.c==="goal")return head+`<div>Here all your buys together have earned what the first one was meant to earn at the old high.</div>`+faGoals(k);
+  if(["call","put","pain"].includes(r.c)){const W=faWalls();
+    return head+`<div>${r.c==="pain"?"Max pain is the price at which all options of that day together would pay the least.":`The ${r.c} wall is the price with the most open ${r.c} contracts. It counts until its options end.`}</div>
+      <table class="brdep"><thead><tr><th>Options</th><th>End</th><th>Put wall</th><th>Max pain</th><th>Call wall</th></tr></thead><tbody>${W.map(w=>`<tr><td>${w.n}</td><td>${faUntil(w.expiry).replace("until ","")}</td>${["put_wall","max_pain","call_wall"].map(f=>`<td>${w[f]?b(faR(w[f])):"none"}</td>`).join("")}</tr>`).join("")}</tbody></table>
+      <div>Data from ${faE(fa.walls.date)}. On old option data, 2008 to 2025, walls did not show where price would go.</div><div><button class="brlink" data-id="faWA" onclick="waSet(!waOn)">${waOn?"Hide the coming walls from the chart":"Show the walls of the next 8 weeks on the chart"}</button></div>`;}
+  if(r.c==="px")return head+`<div>${brain.odds&&brain.odds.low?`1 in 5 chance of a fall to ${b(faR(brain.odds.low))} (${faPc(brain.odds.low,px)}) within 30 days.`:"The live price on Hyperliquid."}</div>`;
+  if(r.c==="sig"){const n=fa.falls.filter(q=>q.start>k.start).length;return head+`<div>Your newest signal whose old high isn't back yet. ${n?`${n} later signal${n===1?" is":"s are"} back already.`:"No signal came after it so far."}</div>`+faSecond();}
+  if(r.c==="step"){const L=k?faBuys(k):[],iv=faIv();return head+(px>r.p&&iv?`<div>Chance to get there: ${b(brP(faDown(px,r.p,iv,7)))} within a week, ${b(brP(faDown(px,r.p,iv,30)))} within 30 days.</div>`:"")+`<div>${k?`The next price for an add, your ${b(ordN(k.buys+1))} buy, counted from the signal of ${faD(k.start)}. The ones before: ${L.map(faR).join(", ")}.`:"No fall is open, so this counts from the price now."}</div>`+brBase("faA","How good this chance is",`<div style="display:grid;gap:7px">${bod(brLower,"There is no option data yet.")}</div>`);}
+  if(r.c==="low")return head+`<div>In past falls the lowest price until the old high was back:</div><table class="brdep"><thead><tr><th>Under your signal</th><th>Price</th><th>Past falls that stopped above it</th></tr></thead><tbody>${FALOW.map(([n,a,s])=>`<tr><td>${a}</td><td>${b(faR(faLowAt(k,n)))}${k.low<faLowAt(k,n)?"<br>passed":""}</td><td>${s.replace(" stopped above","").replace("half","5 of 10").replace("3 of 4","7 to 8 of 10")}</td></tr>`).join("")}</tbody></table>
+      <div>Lowest since the signal: ${b(fp(k.low))}. This doesn't call the bottom.</div>${brBase("faL","What this is based on",`399 downtrends on 4h, SPX and NDX, 2005 to 2026, counted in normal daily moves from option prices on the day of the signal.
+    <br>• The levels are 2.35, 6.24 and 15.4 normal daily moves below the signal. In the middle of all years that was 2.5%, 7.1% and 16.7%.
+    <br>• Made on one half of the years they fitted the other half: 48 to 50, 75 and 88 to 93 of 100 stopped above.
+    <br>• Falls with a far old high went a little deeper: 2.8 normal daily moves in the middle, against 1.7 with a close one.`)}`;
+  if(r.c==="sec")return head+`<div>So far no signal came after yours of ${faD(k.start)}. If one comes, it is usually near here.</div>`+faSecond();
+  if(r.c==="dep")return head+bod(brDepth,"");
+  if(r.c==="lvl")return head+bod(brLevel,"");
+  if(r.c==="r5")return head+`<div>From option prices: price touches this within 30 days in 1 of 5 cases.</div>`;
+  return head;
+}
+const ordN=n=>n+(n%100>10&&n%100<14?"th":["th","st","nd","rd"][n%10]||"th");
+/* ---- one fall like a parcel: what happened has a date, what is missing has its usual day ---- */
+function faSteps(k,px,iv,all,live){
+  const S=[],W=[],now=Date.now()/1000,D=(t,n,s,c)=>{if(t)S.push({t,n,s:s||"",c});},b=x=>`<b>${x}</b>`,u0=k.iv?faDays(k.price,k.target,k.iv):0;
+  D(k.start,`Signal at ${faR(k.price)}`,`old high ${faR(k.target)}, ${((k.target/k.price-1)*100).toFixed(1)}% higher`);
+  all.filter(q=>q.coin===k.coin&&q.start>k.start&&(k.end?q.start<k.end:true)).sort((a,z)=>a.start-z.start).forEach(q=>D(q.start,`Another signal at ${faR(q.price)}`,`${Math.abs((q.price/k.price-1)*100).toFixed(1)}% ${q.price<k.price?"lower":"higher"} than this one`,"sub"));
+  if(k.low_at>k.start)D(k.low_at,`${k.end?"Lowest price":"Lowest so far"} ${faR(k.low)}`,`${tkLow(k)}, low enough for ${k.buys} ${k.buys===1?"buy":"buys"}`);
+  D(k.over,"4h downtrend over");D(k.half,"Halfway back",k.end?"":`${faR((k.low+k.target)/2)}, from the lowest price to the old high`);
+  if(k.plan1&&k.buys>1&&k.plan1!==k.plan)D(k.plan1,"Planned profit, the first time","later buys moved it further down","sub");
+  if(k.buys>1)D(k.plan,`Planned profit ${faR(k.goal)}`,"all buys together had earned what the first was meant to");
+  D(k.end,`Old high ${faR(k.target)} is back`,`after ${tkDays((k.end-k.start)/86400)}${u0?`, usual for such a fall: ${faT(u0)}`:""}`,"goal");
+  if(k.top)D(k.top_end,`Real top ${faR(k.top[0])} is back`,"","goal");
+  if(live){
+    const M=(p,n,c)=>{const d=iv?faDays(px,p,iv):null;W.push({t:d==null?1e12:now+d*86400,d,n,c,s:p<=px?"there now, counts when the 4h candle has closed":`${faPc(p,px)} from here${d==null?"":`, usually ${faTime(d)}`}`});};
+    if(!k.end){
+      if(!k.over)W.push({t:now+5*86400,d:5,n:"4h downtrend over",s:"usually 5 more days, however long it already lasted"});
+      if(!k.half)M((k.low+k.target)/2,`Halfway back, ${faR((k.low+k.target)/2)}`);
+      if(k.buys>1&&!k.plan)M(k.goal,`Planned profit ${faR(k.goal)}`);
+      M(k.target,`Old high ${faR(k.target)}`,"goal");
+    }
+    if(k.top&&!k.top_end)M(k.top[0],`Real top ${faR(k.top[0])}`,"goal");
+  }
+  S.sort((a,z)=>a.t-z.t);W.sort((a,z)=>a.t-z.t);return[S,W];
+}
+const faTrack=(S,W)=>`<div class="fat">${S.map(q=>`<i>${faD(q.t)}</i><u class="on ${q.c||""}"></u><div><b>${q.n}</b>${q.s?`<br>${q.s}`:""}</div>`).join("")}${W.map(q=>`<i>${q.d==null?"":q.d<1?"now":`≈ ${faD(q.t)}`}</i><u class="${q.c||""}"></u><div><b>${q.n}</b><br>${q.s}</div>`).join("")}</div>`;
+function faFollow(){
+  const F=faOpen(),done=fa.falls.filter(k=>k.end).sort((a,z)=>z.end-a.end)[0],L=[...F,...(done?[done]:[])];
+  if(!L.length)return"";
+  const k=L.find(q=>q.id===faWhich)||L[0],iv=faIv(),[S,W]=faSteps(k,brain.px,iv,fa.falls,true),next=F[0]&&faSteps(F[0],brain.px,iv,fa.falls,true)[1][0];
+  return brFold("fol","Follow your falls",F.length?`${F.length} open${next&&next.d!=null?brDim(`, next ${next.d<1?"now":"≈ "+faD(next.t)}`):""}`:brDim("none open"),`<div class="fach">${L.map(q=>`<button data-id="fw-${q.start}" class="${q===k?"on":""}" onclick="faWhich='${q.id}';brainDraw()">${faD(q.start)}${q.end?" ✓":""}</button>`).join("")}</div>
+    ${faTrack(S,W)}${W.length?`<div>Filled dots have happened. For the others you see the usual day, counted from today: half of past falls were sooner, half later.</div>`:""}
+    ${!k.end&&k.buys>1?brBase("fol2","Planned profit or old high?",`<div style="display:grid;gap:7px">${faGoals(k)}</div>`):""}${k.end?"":faSecond()}
+    ${brBase("fol3","How the steps usually go",`Counted on 399 downtrends on 4h, SPX and NDX, 2005 to 2026.
+    <br>• Usual days after the signal: lowest price 6, downtrend over 6, halfway back 9, old high 24.
+    <br>• When the 4h downtrend was over, the lowest price was already behind in 58 of 100 falls. Halfway back it was 57. So it is no all-clear.
+    <br>• Falls that got halfway back and then made a new low took 55 days, the others 10.
+    <br>• The other steps happen on a 4h close, so they show up here with the next one.`)}`);
+}
+/* ---- on the chart: one line per open old high, with its usual time ---- */
+const faBar=t=>{let a=0,b=bars.length-1;if(!bars.length||t<bars[0].time)return-1;while(a<b){const m=(a+b+1)>>1;if(bars[m].time<=t)a=m;else b=m-1;}return a;};
+function drawFalls(){
+  if(!faShow||!fa||fa.coin!==coin||bars.length<2)return;
+  const el=document.getElementById("chart"),box=waBox(),W=ts().width(),R=(box?box[0]-6:W-5),H=el.clientHeight-ts().height(),px=bars.at(-1).close,iv=faIv(),x=t=>{const i=faBar(t-1);return i<0?null:ts().logicalToCoordinate(i);};
+  octx.save();octx.font="10.5px ui-monospace,monospace";octx.textBaseline="alphabetic";
+  const text=(s,X,Y,c,short)=>{let w=octx.measureText(s).width;if(short&&w>X-6){s=short;w=octx.measureText(s).width;}octx.fillStyle="rgba(10,12,16,.78)";octx.fillRect(X-w-3,Y-10,w+5,13);octx.fillStyle=c;octx.textAlign="right";octx.fillText(s,X,Y);};
+  const line=(x0,x1,y,c,dash)=>{octx.strokeStyle=c;octx.lineWidth=1;octx.setLineDash(dash||[]);octx.beginPath();octx.moveTo(x0,Math.round(y)+.5);octx.lineTo(x1,Math.round(y)+.5);octx.stroke();octx.setLineDash([]);},dot=(X,Y,c)=>{octx.fillStyle=c;octx.beginPath();octx.arc(X,Y,3.2,0,7);octx.fill();};
+  /* finished falls: green until the day the old high was back */
+  fa.falls.filter(k=>k.end&&k.hl).forEach(k=>{const a=x(k.start),z=x(k.end),y=yAt(k.target),q=yAt(k.price);if(z==null||z<0||y==null)return;const l=Math.max(0,a||0);if(l>W)return;line(l,Math.min(z,R),y,"rgba(38,166,154,.6)");if(a!=null&&q!=null&&a<=W)dot(a,q,"rgba(239,83,80,.75)");if(z<=R&&z-l>70&&y>16&&y<H)text(`${faR(k.target)} back`,z,y-4,"#5fc4ba");});
+  const F=faOpen().sort((a,b)=>a.target-b.target),say=p=>`${faR(p)}${iv&&p>px?` · ${faTime(faDays(px,p,iv))}`:""}`,seen=[],off=F.some(k=>{const y=yAt(k.target);return y!=null&&y<16;});let last=1e9,over=[];
+  const post=(p,x0,dash,name)=>{const y=yAt(p);if(y==null||y>H-4)return;if(y<16){over.push(p);return;}line(x0,R,y,"rgba(230,180,80,.8)",dash);let Y=Math.min(y-4,last-13);if(Y<(off?26:11)){Y=y+12;if(Y>last-13)return;}last=Y;text((name||"")+say(p),R,Y,"#e6b450",faR(p));};
+  F.forEach(k=>{const a=x(k.start),q=yAt(k.price);if(a!=null&&a>W)return;if(seen.every(p=>Math.abs(p/k.target-1)>.0005)){seen.push(k.target);post(k.target,Math.max(0,a||0));}if(a!=null&&q!=null&&a>=0)dot(a,q,"#ef5350");});
+  const top=F.map(k=>k.top).filter(Boolean).sort((a,b)=>b[0]-a[0])[0];
+  if(top&&seen.every(p=>top[0]/p>1.01))post(top[0],Math.max(0,x(top[1]+1)||0),[4,4],"real top ");
+  if(over.length){const p=Math.min(...over),n=over.length-1;text(`↑ ${say(p)}${n?` (+${n} higher)`:""}`,R,Math.min(13,last-13)<11?11:13,"#e6b450",`↑ ${faR(p)}${n?` (+${n})`:""}`);}
+  octx.restore();
+}
+function faToggle(){faShow=!faShow;faPut("hl_falls",faShow?"1":"0");faBtn();drawOverlay();}
+function faBtn(){const e=document.getElementById("faTog");e.textContent=faShow?"Hide old highs from the chart":"Show old highs on the chart";e.style.display=brOwnC(coin)?"":"none";}
+/* ---- 🧱 the walls to come: each option wall drawn at the day on which it ends, in the free space right of the candles ---- */
+function waBox(){
+  if(!waOn||!fa||fa.coin!==coin||!fa.walls||!fa.walls.rows.length||bars.length<2)return null;
+  const l=xAt(bars.at(-1).time),R=ts().width()-4;if(l==null)return null;const L=Math.max(l+Math.max(8,(xAt(bars.at(-1).time)-xAt(bars.at(-2).time))/2+6),R-(isPhone()?190:420));return R-L<90?null:[L,R];
+}
+const waEnd=r=>Date.parse(r[0]+(r[5]?"T14:30Z":"T21:00Z"));
+function drawWalls(){
+  const box=waBox();if(!box)return;const[L,R]=box,H=document.getElementById("chart").clientHeight-ts().height(),now=Date.now(),rows=fa.walls.rows.filter(r=>waEnd(r)>now-36e5),X=t=>L+7+(R-L-16)*Math.sqrt(Math.min(1,Math.max(0,t-now)/(56*864e5)));
+  if(!rows.length)return;
+  const big=Math.max(...rows.flatMap(r=>[r[2],r[4]])),bot=H-20;let hi=0,lo=0;octx.save();octx.font="10px ui-monospace,monospace";
+  /* days along the bottom: tonight, the next Friday, then month by month as far as there is room */
+  const fri=rows.find(r=>new Date(r[0]+"T12:00Z").getUTCDay()===5&&X(waEnd(r))>L+44),ticks=[[X(now),"now"]],mon=rows.filter(r=>r[5]||new Date(r[0]+"T12:00Z").getUTCDay()===5);
+  for(const r of[fri,...mon.filter(r=>r[5]),rows.at(-1),...mon]){if(!r)continue;const x=X(waEnd(r));if(ticks.every(t=>Math.abs(t[0]-x)>44)&&x<R-14)ticks.push([x,faE(r[0])]);}
+  octx.textAlign="center";ticks.forEach(([x,s])=>{octx.strokeStyle="rgba(139,149,167,.22)";octx.beginPath();octx.moveTo(x,16);octx.lineTo(x,bot);octx.stroke();octx.fillStyle="#8b95a7";octx.fillText(s,Math.max(L+10,x),bot+12);});
+  const seen=[],dots=[];
+  rows.forEach(r=>[[1,"239,83,80"],[3,"38,166,154"]].forEach(([i,c])=>{if(r[i]==null)return;const y=yAt(r[i]);if(y==null)return;if(y<18){hi++;return;}if(y>bot-4){lo++;return;}
+    const x=X(waEnd(r)),s=1.6+4.6*Math.sqrt(r[i+1]/big);octx.strokeStyle=`rgba(${c},.2)`;octx.lineWidth=1.5;octx.beginPath();octx.moveTo(L,y);octx.lineTo(x,y);octx.stroke();dots.push([x,y,s,c,r[i],r[i+1],r]);}));
+  dots.sort((a,b)=>b[2]-a[2]).forEach(([x,y,s,c])=>{octx.fillStyle=`rgba(${c},.92)`;octx.strokeStyle="#0a0c10";octx.lineWidth=1;octx.beginPath();octx.arc(x,y,s,0,7);octx.fill();octx.stroke();});
+  /* the price of the biggest ones and of the next ones to end, where there is room */
+  const first=rows[0][0];[...dots.filter(d=>d[6][0]===first),...dots].forEach(([x,y,s,c,p])=>{if(seen.length>=6||seen.some(q=>q[2]===p||Math.abs(q[1]-y)<12&&Math.abs(q[0]-x)<46))return;const w=octx.measureText(faR(p)).width,hit=a=>dots.find(d=>Math.abs(d[1]-y)<7&&d[0]+d[2]>a-2&&d[0]-d[2]<a+w+2);let X0=x+s+3;if(X0+w>R||hit(X0)){X0=x-s-3-w;for(let q,i=0;i<12&&(q=hit(X0));i++)X0=q[0]-q[2]-4-w;}if(X0<L+2)return;seen.push([x,y,p]);octx.textAlign="left";octx.fillStyle="rgba(10,12,16,.7)";octx.fillRect(X0-1,y-6,w+2,12);octx.fillStyle="#e8edf7";octx.fillText(faR(p),X0,y+3.5);});
+  octx.textAlign="right";octx.fillStyle="#8b95a7";if(hi)octx.fillText(`▲ ${hi} higher`,R,12);if(lo)octx.fillText(`▼ ${lo} lower`,R,bot-5);
+  octx.textAlign="left";octx.fillStyle="#ef5350";octx.fillText("● call",L+2,12);octx.fillStyle="#26a69a";octx.fillText("● put",L+2+octx.measureText("● call ").width,12);
+  octx.restore();
+}
+/* while the coming walls are on, the chart leaves more room on the right, and the price axis reaches
+   the daily, weekly and monthly walls that are less than 6% away */
+function waRoom(){
+  if(!chart)return;const on=waOn&&fa&&fa.walls&&fa.walls.rows.length,n=on?Math.ceil((isPhone()?165:330)/ts().options().barSpacing):isPhone()?7:4;
+  if(on?waN==null:waN!=null){waN=on?n:null;if(on)cs.applyOptions({autoscaleInfoProvider:waScale});ts().applyOptions({rightOffset:n});redraw();}
+}
+function waScale(own){
+  const r=own();if(!r||!r.priceRange||!waOn||!fa||fa.coin!==coin||!fa.walls||!bars.length)return r;
+  const px=bars.at(-1).close,P=faWalls().flatMap(w=>[w.call_wall,w.put_wall]).filter(p=>p&&Math.abs(p/px-1)<.06);
+  return{...r,priceRange:{minValue:Math.min(r.priceRange.minValue,...P),maxValue:Math.max(r.priceRange.maxValue,...P)}};
+}
+async function waSet(on){waOn=on;faPut("hl_walls_ahead",on?"1":"0");waRoom();waTable();drawOverlay();if(brIsOpen())brainDraw();if(!on)return;if(!fa)await faLoad(true);if(waOn)toast(fa&&fa.walls?"Each dot is a wall, on the day it ends. Bigger dot = more open contracts":"No saved option data for this market yet. Load the levels first.");}
+function waTable(){
+  const c=document.getElementById("waTog"),box=document.getElementById("waTab");if(!box)return;c.checked=waOn;const w=fa&&fa.walls,n=v=>v>=1000?`${(v/1000).toFixed(v<9950?1:0)}k`:v;
+  box.innerHTML=!w?`<div class="mut">${fa?"No recent option data for this market. Load the levels first.":""}</div>`:`<details><summary>All walls of the next 8 weeks, ${w.rows.length} days</summary><div class="brscroll" style="max-height:34vh;margin-top:7px"><table class="brtab"><thead><tr><th>Ends</th><th>Put wall</th><th>Call wall</th></tr></thead><tbody>${w.rows.map(r=>`<tr style="cursor:default"><td>${r[0]===faNy()?r[5]?"this morning":"tonight":faWd(r[0])}${r[5]&&r[0]!==faNy()?"<br><span class=\"mut\">at the open</span>":""}</td>${[3,1].map(i=>`<td>${r[i]==null?`<span class="mut">none</span>`:`<b>${faR(r[i])}</b><br><span class="mut">${n(r[i+1])} open</span>`}</td>`).join("")}</tr>`).join("")}</tbody></table></div><div class="mut" style="margin-top:6px">Wall = the price with the most open contracts of that day. Data from ${faE(w.date)}.</div></details>`;
+}
 /* the owner's own points per tool; the server keeps them, so alerts and every device use the same */
-let brPt=null,brPtSaved=null,brPtDef=null;
+let brPt=null,brPtSaved=null,brPtDef=null,brPtOld=null;
 async function brPoints(){
   const box=document.getElementById("brPts");
   try{
     const d=await(await fetch("/api/brainpoints")).json(),edited=brPt&&BRK.some(k=>brPt[k]!==brPtSaved[k]);
-    brPtSaved=d.points;brPtDef=d.default;if(!edited)brPt={...d.points};
+    brPtSaved=d.points;brPtDef=d.default;brPtOld=d.before;if(!edited)brPt={...d.points};
   }catch(e){if(!brPt){box.innerHTML='<div class="mut" style="padding-top:8px">Couldn\'t reach the server. Open this tab again to retry.</div>';return;}}
   box.innerHTML=BRK.map(k=>`<div class="brpt"><span>${BRN[k]}</span><button data-k="${k}" data-by="-5" aria-label="${BRN[k]}: 5 less">−</button><input type="number" inputmode="numeric" min="0" max="100" data-k="${k}" aria-label="${BRN[k]} points"><button data-k="${k}" data-by="5" aria-label="${BRN[k]}: 5 more">+</button></div>`).join("")+
     `<div id="brPtSum" role="status"></div><button class="add" id="brPtSave" style="width:100%">Save points</button><button class="add" id="brPtDef" style="width:100%;margin-top:8px">Back to starting points</button>
+    ${brPtOld&&BRK.some(k=>brPtOld[k]!==brPtSaved[k])?`<div class="mut" style="margin-top:8px">Your points before the update: ${BRK.filter(k=>brPtOld[k]).map(k=>`${(BRN[k]).replace(/ \(.*| after.*| vs.*/,"")} ${brPtOld[k]}`).join(", ")}. <button class="brlink" id="brPtBack">Use them again</button></div>`:""}
     <div class="mut" style="margin-top:8px">Your points are used for the number, the strip on the chart, the history, What works and the Telegram alerts, on all your devices. Alerts keep the number you set. The chance in % doesn't use points.</div>`;
   box.querySelectorAll("button[data-k]").forEach(b=>b.onclick=()=>{const k=b.dataset.k;brPt[k]=Math.max(0,Math.min(100,brPt[k]+ +b.dataset.by));brPtsSum(true);});
   box.querySelectorAll("input").forEach(i=>{i.oninput=()=>{brPt[i.dataset.k]=Math.max(0,Math.min(100,Math.round(+i.value)||0));brPtsSum();};i.onblur=()=>brPtsSum(true);});
   document.getElementById("brPtSave").onclick=()=>brPtsSave(brPt);
   document.getElementById("brPtDef").onclick=()=>brPtsSave(brPtDef);
+  const back=document.getElementById("brPtBack");if(back)back.onclick=()=>brPtsSave(brPtOld);
   brPtsSum(true);
 }
 function brPtsSum(fill){
@@ -1352,6 +1624,22 @@ function brList(){
   document.querySelectorAll("#brList tr[data-t]").forEach(e=>e.onclick=()=>{brPick(brRows.find(r=>r[0]===+e.dataset.t));document.getElementById("brMoment").scrollIntoView({block:"nearest",behavior:"smooth"});});
   const m=document.getElementById("brMoreB");if(m)m.onclick=()=>{brMore+=120;brList();};
 }
+/* The same count on old SPX and NDX prices, 4h candles, weekends left out: hours later ->
+   [usual: % of times higher, average %; after "buy": % higher, average; after "sell": % lower, average].
+   Options from SPY and QQQ chains. lead = hours at which "buy" beat the usual by more than luck gives. */
+const BRAIN_PAST={
+  brain:{y:"2008 to 2025",4:[53, 0.01, 54, 0.01, 46, 0.01],24:[55, 0.04, 55, 0.07, 45, 0.03],168:[59, 0.21, 58, 0.25, 39, 0.23]},
+  trend:{y:"2005 to 2026",4:[52, 0.01, 53, 0.02],24:[55, 0.04, 56, 0.1],168:[58, 0.19, 59, 0.35]},
+  options:{y:"2008 to 2025",4:[53, 0.01, 53, 0.01, 46, 0.01],24:[55, 0.04, 54, 0.05, 44, 0.03],168:[59, 0.21, 57, 0.25, 40, 0.18]},
+  optwalls:{y:"2008 to 2025",4:[53, 0.01, 53, 0, 46, 0.01],24:[55, 0.04, 53, 0.02, 44, 0.05],168:[59, 0.21, 57, 0.23, 40, 0.23]},
+  pain:{y:"2008 to 2025",4:[53, 0.01, 54, 0.01, 47, 0.01],24:[55, 0.04, 54, 0.06, 44, 0.03],168:[59, 0.21, 58, 0.29, 40, 0.18]},
+  bounce:{y:"2005 to 2026",lead:[24],4:[53, 0.01, 54, 0.02],24:[55, 0.04, 55, 0.09],168:[58, 0.19, 59, 0.25]},
+  sessions:{y:"2005 to 2026",24:[55, 0.04, 56, 0.15, 45, 0.02],168:[58, 0.19, 58, 0.37, 42, 0.18]},
+  action5m:{txt:"on 2018 to 2024 it made no clear difference for the next day."}};
+const brPast=(k,h)=>{
+  const q=BRAIN_PAST[k];if(!q)return`<p class="mut">Old prices: none for this tool.</p>`;if(q.txt)return`<p class="mut">Old prices: ${q.txt}</p>`;
+  const v=q[h];if(!v)return`<p class="mut">Old prices: not counted for this time.</p>`;const[u,ua,b,ba,z,za]=v,lead=(q.lead||[]).includes(h),a=x=>pcv(x)||"0%";
+  return`<p class="mut"><span class="brver ${lead?"up":""}">${lead?"Small lead":"No clear difference"}</span>Old prices, ${q.y}:<br>After "buy": higher ${b}%, average ${a(ba)}${z==null?"":`<br>After "sell": lower ${z}%, average ${a(za)}`}<br>At any time: higher ${u}%, average ${a(ua)}</p>`;};
 /* which tools were right, over everything saved */
 async function brScore(){
   const c=coin,f=brTf,hh=brHours,box=document.getElementById("brScore");
@@ -1361,16 +1649,19 @@ async function brScore(){
   const ver={early:["Too early",""],good:["Works so far","up"],bad:["Wrong way so far","dn"],none:["No clear difference",""]};
   const head=`<div class="brrowh" style="margin-top:0"><b>Price after</b><div class="brtabs" id="brHours">${[4,24,168].map(k=>`<button data-h="${k}" class="${k===hh?"on":""}">${later[k]}</button>`).join("")}</div></div>`;
   const side=(s,w)=>!s?"":`<p><span class="brver ${ver[s.verdict][1]}">${ver[s.verdict][0]}</span>Said <b>${w}</b>: price ${w==="buy"?"rose":"fell"} <b>${p(s.right)}</b> of the time, usual ${p(s.usual)}. Average ${pcv(s.avg)||"0%"}.<br><span class="mut">${s.cases} separate ${s.cases===1?"case":"cases"}${s.verdict==="early"?`, needs ${d.need}`:""}</span></p>`;
-  box.innerHTML=head+(!d||d.error?`<div class="mut">Couldn't load this. Tap the tab again to retry.</div>`:!d.readings?`<div class="mut">Nothing to judge yet. The first results come ${later[hh]} after the first saved reading.</div>`:
-    `<div class="mut" style="margin-bottom:8px">${nameOf(c)}, ${d.days} ${d.days===1?"day":"days"} of readings. Only readings with the newest rules count. Without any tool, price was higher ${later[hh]} later ${p(d.up)} of the time. A tool is useful only if it beats that.</div>`+
-    d.tools.map(t=>`<div class="brs"><b>${nm[t.k]}</b>${side(t.buy,"buy")}${side(t.sell,"sell")}${!t.buy&&!t.sell?`<p class="mut">Hasn't said buy or sell yet.</p>`:""}</div>`).join("")+
+  box.innerHTML=head+(!d||d.error?`<div class="mut">Couldn't load this. Tap the tab again to retry.</div>`:!d.readings?`<div class="mut">No live results yet. The first ones come ${later[hh]} after the first saved reading${brOwnC(c)?", and not over a weekend or holiday":""}.</div>${brOwnC(c)?["brain",...BRK.map(k=>k==="action"?"action5m":k),"pain","optwalls"].map(k=>`<div class="brs"><b>${nm[k]}</b>${brPast(k,hh)}</div>`).join(""):""}`:
+    `<div class="mut" style="margin-bottom:8px">${nameOf(c)}, ${d.days} ${d.days===1?"day":"days"} of readings. Only readings with the newest rules count. Without any tool, price was higher ${later[hh]} later ${p(d.up)} of the time. A tool is useful only if it beats that. A tool with a small lead needs many years of live readings to prove it, so look at the old prices first.</div>`+
+    d.tools.map(t=>`<div class="brs"><b>${nm[t.k]}</b>${side(t.buy,"buy")}${side(t.sell,"sell")}${!t.buy&&!t.sell?`<p class="mut">Hasn't said buy or sell yet.</p>`:""}${brOwnC(c)?brPast(t.k,hh):""}</div>`).join("")+
     `<div class="brs"><b>Chance to reach the target</b><p>${d.chance?`Said <b>${p(d.chance.said)}</b> on average, it happened <b>${p(d.chance.was)}</b> of the time <span class="mut">(${d.chance.days} days)</span>`:`<span class="mut">First results come 30 days after installing this version.</span>`}</p></div>
-    <div class="mut brs">The Brain says buy from +15 and sell from −15, counted with the points you have set now. A tool says buy or sell once it is at a fifth of its scale, whatever points it has. Price action says buy when the past 4 hours had more downtrend than uptrend, like your method, and sell the other way round. Readings close together count as one case. A verdict needs ${d.need} cases and a difference that luck rarely gives.</div>`);
+    <div class="mut brs">The Brain says buy from +15 and sell from −15, counted with the points you have set now. A tool says buy or sell once it is at a fifth of its scale, whatever points it has. Price action says buy when the past 4 hours had more downtrend than uptrend, like your method, and sell the other way round. Readings close together count as one case. Readings before a weekend or US holiday don't count. Old prices are counted the same way, on SPX and NDX together. The Brain number there was made with Trend 40, Options 25 and Bounce 20, the starting points before Bounce went to 0. A verdict needs ${d.need} cases and a difference that luck rarely gives.</div>`);
   box.querySelectorAll("#brHours button").forEach(b=>b.onclick=()=>{brHours=+b.dataset.h;brScore();});
 }
-/* ---- tickets: one record per 4h downtrend, SPX and NDX together ---- */
-let tk=null,tkSel=null,tkMore=15,tkWho="all";
+/* ---- tickets: one record per 4h downtrend, each with its own old high, SPX and NDX together.
+   On top the year on one page: a square per day, green = signal, blue = waiting for an old high ---- */
+let tk=null,tkSel=null,tkWho="all",tkYr=new Date().getFullYear(),tkAt=null;
 const tkDay=t=>new Date(t*1000).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"2-digit"}),tkDays=d=>d<1?"under 1 day":`${Math.round(d)} ${Math.round(d)===1?"day":"days"}`;
+/* a local calendar day as one number, and the falls of the chosen market */
+const tkNo=t=>{const d=new Date(t*1000);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5;},tkRows=()=>tk.rows.filter(k=>tkWho==="all"||k.coin===tkWho);
 async function brTickets(){
   const box=document.getElementById("brTick");let d;
   try{d=await(await fetch("/api/tickets")).json();}catch(e){}
@@ -1378,40 +1669,75 @@ async function brTickets(){
   if(!d||!d.rows){if(!tk)box.innerHTML=`<div class="mut">Couldn't load the tickets. Tap the tab again to retry.</div>`;return;}
   tk=d;tkDraw();
 }
+/* every day of a year (0 nothing, 1 waiting, 2 signal, 3 not checked, 4 still to come) and its sums */
+function tkYear(y){
+  const a=Date.UTC(y,0,1)/864e5,z=Date.UTC(y+1,0,1)/864e5-1,now=tkNo(Date.now()/1000),D=new Uint8Array(z-a+1),G=new Uint8Array(z-a+1),R=[];
+  for(const k of tkRows()){
+    const s=tkNo(k.start),e=k.end?tkNo(k.end):now,p=k.plan1?tkNo(k.plan1):now;if(s>z||e<a)continue;R.push(k);
+    for(let d=Math.max(a,s);d<=Math.min(z,e);d++){D[d-a]=Math.max(D[d-a],d===s?2:1);if(d<=p)G[d-a]=1;}
+  }
+  const wait=D.reduce((n,v)=>n+(v>0),0),plan=G.reduce((n,v)=>n+v,0),gone=Math.min(z,now)-a+1;
+  for(let d=a;d<=z;d++)if(!D[d-a])D[d-a]=d>now?4:(tk.gaps||[]).some(g=>d>=Date.parse(g[0])/864e5&&d<Date.parse(g[1])/864e5)?3:0;
+  const own=R.filter(k=>tkNo(k.start)>=a),t=own.map(k=>k.end?(k.end-k.start)/86400:Infinity).sort((p,q)=>p-q),mid=t.length?(t[(t.length-1)>>1]+t[t.length>>1])/2:null;
+  return{a,z,D,R,wait,plan,gone,n:own.length,mid,hole:D.includes(3)};
+}
+const TKC=["#232d40","#2f6fd6","#26a69a","none","#171e2b"];
+function tkGrid(){
+  const box=document.getElementById("tkGrid"),Y=tkYear(tkYr),W=box.clientWidth||340,two=W<700,h=Date.UTC(tkYr,6,1)/864e5,part=two?[[Y.a,h-1],[h,Y.z]]:[[Y.a,Y.z]],wk=d=>Math.floor((d+3)/7);
+  const n=Math.max(...part.map(([a,z])=>wk(z)-wk(a)+1)),g=Math.min(18,W/n),H=7*g+(two?22:18),k=tkSel&&tk.rows.find(q=>q.id===tkSel),s0=k?tkNo(k.start):1,s1=k?k.end?tkNo(k.end):tkNo(Date.now()/1000):0,f=v=>v.toFixed(1);
+  const say=["nothing","waiting for an old high","signal","not checked","still to come"],date=d=>new Date(d*864e5).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
+  const sq=(d,a,o)=>{const v=Y.D[d-Y.a],x=(wk(d)-wk(a))*g,y=o+((d+3)%7)*g,on=d>=s0&&d<=s1;
+    return`<rect x="${f(x+1)}" y="${f(y+1)}" width="${f(g-2)}" height="${f(g-2)}" rx="2.5" fill="${TKC[v]}"${on?' stroke="#fff" stroke-width="1.3"':v===3?' stroke="#46536c" stroke-dasharray="2 2"':""}><title>${date(d)}: ${say[v]}</title></rect>${v===2?`<circle cx="${f(x+g/2)}" cy="${f(y+g/2)}" r="${f(g*.13)}" fill="#fff" pointer-events="none"/>`:""}`;};
+  box.innerHTML=`<svg width="${W}" height="${f(H*part.length)}" role="img" aria-label="${tkYr}: ${Y.n} signals, ${Y.wait} days of waiting">${part.map(([a,z],i)=>[...Array(z-a+1)].map((_,j)=>sq(a+j,a,i*H)).join("")+[...Array(12)].map((_,m)=>[m,Date.UTC(tkYr,m,1)/864e5]).filter(q=>q[1]>=a&&q[1]<=z).map(([m,d])=>`<text x="${f((wk(d)-wk(a))*g+1)}" y="${f(i*H+7*g+11)}" fill="#8b95a7" font-size="10.5">${MON[m]}</text>`).join("")).join("")}</svg>`;
+  box.firstChild.onclick=e=>{const r=box.firstChild.getBoundingClientRect(),y=e.clientY-r.top,p=part[Math.min(part.length-1,Math.floor(y/H))],d=(wk(p[0])+Math.floor((e.clientX-r.left)/g))*7-3+Math.min(6,Math.floor((y%H)/g));if(d>=p[0]&&d<=p[1])tkTap(d);};
+  const m=Y.mid,b=x=>`<b style="color:var(--text)">${x}</b>`;
+  document.getElementById("tkSum").innerHTML=`<div class="tkkey"><span><i style="background:${TKC[2]}"></i>signal</span><span><i style="background:${TKC[1]}"></i>waiting</span><span><i style="background:${TKC[0]}"></i>nothing</span>${Y.hole?`<span><i style="border:1px dashed #46536c"></i>not checked</span>`:""}</div>
+    ${b(`${Y.n} ${Y.n===1?"signal":"signals"}`)} ${Y.gone<Y.z-Y.a+1?"so far":`in ${tkYr}`}. ${Y.wait?`Waiting for an old high on ${b(`${Y.wait} of ${Y.gone}`)} days.${tk.usual?` With the planned profit as the goal it would be ${b(Y.plan)}.`:""}`:"No waiting."}${m==null?"":m===Infinity?" Half of the signals aren't back yet.":` Half of the signals were back within ${b(tkDays(m))}.`}${tkAt==null?"":`<div style="margin-top:4px;color:var(--text)">${tkAt}</div>`}`;
+}
+/* a tap on a day picks the newest fall that was open then, the next tap on the same day the one before */
+function tkTap(d){
+  const L=tkRows().filter(k=>tkNo(k.start)<=d&&(!k.end||tkNo(k.end)>=d)&&d<=tkNo(Date.now()/1000)).sort((a,b)=>b.start-a.start),i=L.findIndex(k=>k.id===tkSel),w=new Date(d*864e5).toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
+  tkAt=L.length?`${w}: ${L.length===1?"1 fall was open.":`${L.length} falls were open. Tap the day again for the next one.`}`:`${w}: nothing was open.`;
+  tkPick(L.length?L[(i+1)%L.length].id:null);
+}
+function tkPick(id){tkSel=id;document.querySelectorAll("#tkTab tr").forEach(z=>z.classList.toggle("sel",z.dataset.id===id));tkGrid();tkCard();}
+function tkGo(y){tkYr=Math.max(2005,Math.min(new Date().getFullYear(),y));tkAt=tkSel=null;tkDraw();}
 function tkDraw(){
-  const d=tk,box=document.getElementById("brTick"),now=Date.now()/1000,b=x=>`<b style="color:var(--text)">${x}</b>`,pc=v=>v==null?"":Math.round(v*100)+"%";
+  const d=tk,box=document.getElementById("brTick"),now=Date.now()/1000,b=x=>`<b style="color:var(--text)">${x}</b>`,pc=v=>v==null?"":Math.round(v*100)+"%",last=new Date().getFullYear(),Y=tkYear(tkYr);
   const sp=(q,s)=>{const g=q.speeds[s];return g.n?[g.n,g.days==null?"still open":tkDays(g.days),g.known?`${g.long} of ${g.known}`:"too early"]:[0,"",""];};
-  const said=(n,k)=>`<tr><td>${n}</td>${[d.past,d.new].map(q=>{const g=q.said[k];return`<td style="white-space:nowrap">${g.n?`${pc(g.said)} / ${b(pc(g.was))}`:"none yet"}</td>`;}).join("")}</tr>`;
-  const R=d.rows.filter(k=>tkWho==="all"||k.coin===tkWho),show=R.slice(0,tkMore),fresh=d.rows.filter(k=>!k.past).length;
-  const quick=brFold("k-speed","Does quick, normal, slow hold up?","",`<table class="brdep"><thead><tr><th></th><th>Trades</th><th>Typical time</th><th>Over 60 days</th></tr></thead><tbody>
+  const said=(n,k)=>`<tr><td>${n}</td>${[d.past,d.new].map(q=>{const g=q.said[k]||{};return`<td style="white-space:nowrap">${g.n?`${pc(g.said)} / ${b(pc(g.was))}`:"none yet"}</td>`;}).join("")}</tr>`;
+  const fresh=d.rows.filter(k=>!k.past).length;
+  const quick=brFold("k-speed","Does quick, normal, slow hold up?","",`<table class="brdep"><thead><tr><th></th><th>Downtrends</th><th>Typical time</th><th>Over 60 days</th></tr></thead><tbody>
       ${["quick","normal","slow"].map(s=>{const p=sp(d.past,s),n=sp(d.new,s);const tr=(w,q)=>`<tr><td style="white-space:nowrap">${spTag(s)}${w}</td>${q.map(v=>`<td>${v}</td>`).join("")}</tr>`;return fresh?tr(", past",p)+tr(", new",n):tr("",p);}).join("")}</tbody></table>
-      <div class="mut" style="margin-top:8px">${fresh?"":"These are the past trades. "}New trades since ${tkDay(d.since)}: ${fresh||"none yet"}. There were about 3 a year per market in the past, so this fills slowly.</div>`),
-    said2=brFold("k-said","Chance said / really happened","",`<table class="brdep"><thead><tr><th></th><th>Past</th><th>New</th></tr></thead><tbody>${said("Old high within 2 weeks","old")}${said("2.5% lower within a week","add")}</tbody></table>`);
-  box.innerHTML=`<div class="brrowh" style="margin-top:0"><b>Your 4h downtrends</b><div class="brtabs" id="tkWho">${[["all","Both"],["xyz:SP500","SPX"],["xyz:XYZ100","NDX"]].map(([k,n])=>`<button data-w="${k}" class="${k===tkWho?"on":""}">${n}</button>`).join("")}</div></div>
+      <div class="mut" style="margin-top:8px">Time until price was back at the real top. ${fresh?"":"These are the past ones, 2005 to 2026. "}New ones since ${tkDay(d.since)}: ${fresh||"none yet"}. There were about 9 a year per market in the past.</div>`),
+    said2=brFold("k-said","Chance said / really happened","",`<table class="brdep"><thead><tr><th></th><th>Past</th><th>New</th></tr></thead><tbody>${said("Old high within 2 weeks","old")}${said("2.5% lower within a week","add")}${said("Old high sooner than the usual time","usual")}</tbody></table>`);
+  const years=[...Array(last-2004)].map((_,i)=>last-i),all=brFold("k-years","All years since 2005","",`<table class="brdep"><thead><tr><th>Year</th><th>Signals</th><th>Days waiting for old highs</th><th>For the planned profit</th></tr></thead><tbody>${years.map(y=>{const q=y===tkYr?Y:tkYear(y);return`<tr><td><button class="brlink" style="padding:0" data-id="ky-${y}" onclick="tkGo(${y})">${y}</button></td><td>${q.n}</td><td>${q.wait}</td><td>${q.plan}</td></tr>`;}).join("")}</tbody></table>`);
+  const show=Y.R.sort((p,q)=>q.start-p.start);
+  box.innerHTML=`<div class="brrowh tkhd" style="margin-top:0"><button id="tkPrev" aria-label="Year before" ${tkYr<=2005?"disabled":""}>‹</button><select id="tkYs" aria-label="Year">${years.map(y=>`<option ${y===tkYr?"selected":""}>${y}</option>`).join("")}</select><button id="tkNext" aria-label="Next year" ${tkYr>=last?"disabled":""}>›</button><b></b><div class="brtabs" id="tkWho">${[["all","Both"],["xyz:SP500","SPX"],["xyz:XYZ100","NDX"]].map(([k,n])=>`<button data-w="${k}" class="${k===tkWho?"on":""}">${n}</button>`).join("")}</div></div>
+    <div id="tkGrid"></div><div class="mut" id="tkSum" style="margin:2px 0 10px;line-height:1.5"></div>
     <div id="tkCard"></div>
     <div class="brscroll"><table class="brtab" id="tkTab"><thead><tr><th>Start</th><th>Trade</th><th>Chance</th><th>Result</th><th>Buys</th><th>Lowest</th><th>Brain</th></tr></thead><tbody>${show.map(k=>
-      `<tr data-id="${k.id}" class="${k.id===tkSel?"sel":""}"><td>${tkDay(k.start)} ${escH(nameOf(k.coin))}</td><td>${spTag(k.speed)||`<span class="mut">not saved</span>`}</td><td>${k.p14==null?"":brP(k.p14)}</td><td>${k.end?tkDays((k.end-k.start)/86400):`<b style="color:#4f9dff">open, ${tkDays((now-k.start)/86400)}</b>`}</td><td>${k.buys}</td><td>${tkLow(k)}</td><td>${k.read?`<b style="color:${brCol(k.read.score)}">${sgn(k.read.score)}</b>`:`<span class="mut">not saved</span>`}</td></tr>`).join("")}</tbody></table>${R.length?"":`<div class="mut" style="padding:10px">No tickets.</div>`}</div>
-    ${R.length>tkMore?`<button class="add" id="tkMoreB" style="width:100%;margin-top:8px">Show more (${R.length-tkMore} left)</button>`:""}
-    <div style="height:10px"></div>${quick}${said2}${brFold("k-how","How tickets work","",`<div>When a 4h downtrend starts on SPX or NDX, the Brain writes down what each tool said and never changes it. One ticket per market at a time: a new downtrend before price is back at the old high is noted in the same ticket. The result is filled in after each 4h candle. Tap a row to see everything.</div><div>Chance = to be back at the old high within 2 weeks, said at the start. Buys = the first one plus an add every 2.5% lower. Lowest = compared with the price at the start. The past tickets are real index and futures prices, but nobody saved what the tools said then.</div>`)}`;
-  box.querySelectorAll("#tkWho button").forEach(q=>q.onclick=()=>{tkWho=q.dataset.w;tkMore=15;tkDraw();});
-  box.querySelectorAll("#tkTab tr[data-id]").forEach(q=>q.onclick=()=>{tkSel=q.dataset.id;box.querySelectorAll("#tkTab tr").forEach(z=>z.classList.toggle("sel",z===q));tkCard();document.getElementById("tkCard").scrollIntoView({block:"nearest",behavior:"smooth"});});
-  const m=document.getElementById("tkMoreB");if(m)m.onclick=()=>{tkMore+=30;tkDraw();};
-  tkCard();
+      `<tr data-id="${k.id}" class="${k.id===tkSel?"sel":""}"><td>${tkDay(k.start)} ${escH(nameOf(k.coin))}</td><td>${spTag(k.speed)||`<span class="mut">not saved</span>`}</td><td>${k.p14==null?"":brP(k.p14)}</td><td>${k.end?tkDays((k.end-k.start)/86400):`<b style="color:#4f9dff">open, ${tkDays((now-k.start)/86400)}</b>`}</td><td>${k.buys}</td><td>${tkLow(k)}</td><td>${k.read?`<b style="color:${brCol(k.read.score)}">${sgn(k.read.score)}</b>`:`<span class="mut">not saved</span>`}</td></tr>`).join("")}</tbody></table>${show.length?"":`<div class="mut" style="padding:10px">No downtrend in this year${tkYr===last?" yet":""}.</div>`}</div>
+    <div style="height:10px"></div>${all}${quick}${said2}${brFold("k-how","How tickets work","",`<div>When a 4h downtrend starts on SPX or NDX, the Brain writes down what each tool said and never changes it. Every downtrend has its own ticket and its own old high, also when price isn't back from an earlier one. The steps and the result are filled in after each 4h candle. Tap a day or a row to see everything.</div><div>Chance = to be back at the old high within 2 weeks, said at the start. Buys = the first one plus an add every 2.5% lower. Lowest = compared with the price at the start. The past tickets are real index and futures prices, but nobody saved what the tools said then. From February to August 2023 the old 4h prices have holes, so no signals were looked for.</div>`)}`;
+  document.getElementById("tkPrev").onclick=()=>tkGo(tkYr-1);document.getElementById("tkNext").onclick=()=>tkGo(tkYr+1);document.getElementById("tkYs").onchange=e=>tkGo(+e.target.value);
+  box.querySelectorAll("#tkWho button").forEach(q=>q.onclick=()=>{tkWho=q.dataset.w;tkAt=tkSel=null;tkDraw();});
+  box.querySelectorAll("#tkTab tr[data-id]").forEach(q=>q.onclick=()=>{tkAt=null;tkPick(q.dataset.id);document.getElementById("tkCard").scrollIntoView({block:"nearest",behavior:"smooth"});});
+  tkGrid();tkCard();
 }
 const tkLow=k=>{const v=(k.low/k.price-1)*100;return v>-.05?"0%":`−${(-v).toFixed(1)}%`;};
 function tkCard(){
   const box=document.getElementById("tkCard"),k=tk.rows.find(q=>q.id===tkSel);if(!k){box.innerHTML="";return;}
-  const now=Date.now()/1000,r=k.read,f=(at,lim)=>at&&at-k.start<=lim*86400?`Yes, after ${tkDays((at-k.start)/86400)}.`:now-k.start>lim*86400?at?`No, only after ${tkDays((at-k.start)/86400)}.`:"No.":"Still running.";
+  const now=Date.now()/1000,r=k.read,f=(at,lim)=>at&&at-k.start<=lim*86400?`Yes, after ${tkDays((at-k.start)/86400)}`:now-k.start>lim*86400?at?`No, only after ${tkDays((at-k.start)/86400)}`:"No":"Still running";
+  const live=!!(fa&&fa.coin===k.coin&&brain&&brain.coin===k.coin),[S,W]=faSteps(k,live?brain.px:null,live?faIv():null,tk.rows,live),u=k.iv?faDays(k.price,k.target,k.iv,tk.usual):0,age=((k.end||now)-k.start)/86400;
   box.innerHTML=`<div class="brcard"><div class="brnav"><h4>${escH(nameOf(k.coin))}, downtrend from ${tkDay(k.start)}, ${new Date(k.start*1000).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</h4><button id="tkX" aria-label="Close">✕</button></div>
-    <div style="margin-top:7px">${spTag(k.speed)?spTag(k.speed)+" trade. ":""}${k.end?`Back at the old high after <b>${tkDays((k.end-k.start)/86400)}</b>.`:`<b>Still open</b>, ${tkDays((now-k.start)/86400)} so far.`}</div>
+    <div style="margin-top:7px">${spTag(k.speed)?spTag(k.speed)+" trade. ":""}${k.end?`Back at the old high after <b>${tkDays(age)}</b>.`:`<b>Still open</b>, ${tkDays(age)} so far.`}</div>
     <div id="tkChart"></div>
-    <div class="brfull"><b>Price at the start</b><i>${fp(k.price)}</i><span></span><b>Old high</b><i>${fp(k.target)}</i><span>${((k.target/k.price-1)*100).toFixed(1)}% higher</span><b>Lowest</b><i>${fp(k.low)}</i><span>${tkLow(k)}, ${k.buys} ${k.buys===1?"buy":"buys"} with an add every 2.5% lower</span>
-      <b>Old high in 2 weeks</b><i>${brP(k.p14)}</i><span>${f(k.end,14)}</span><b>2.5% lower in a week</b><i>${brP(k.add)}</i><span>${f(k.add_at,7)}</span></div>
-    ${k.more&&k.more.length?`<div class="mut" style="margin-top:8px">New 4h downtrends before price was back at the old high: ${k.more.map(([t,p,v])=>`${tkDay(t)} at ${fp(p)}${v==null?"":` (Brain ${sgn(v)})`}`).join(", ")}.</div>`:""}
+    <div style="margin-top:10px">${faTrack(S,W)}</div>
+    <table class="brdep"><thead><tr><th>Said at the start</th><th></th><th>What happened</th></tr></thead><tbody>${u?`<tr><td>Usual time to the old high</td><td><b>${faT(u)}</b></td><td>${k.end?`${age<=u?"Sooner":"Later"}, ${tkDays(age)}`:age<=u?"Still running":"Later, still open"}</td></tr>`:""}<tr><td>Old high within 2 weeks</td><td><b>${brP(k.p14)}</b></td><td>${f(k.end,14)}</td></tr><tr><td>2.5% lower within a week</td><td><b>${brP(k.add)}</b></td><td>${f(k.add_at,7)}</td></tr></tbody></table>
     ${r?`<div class="lvh" style="padding-bottom:0">What the Brain said at the start</div><div style="margin-top:5px"><b style="font-size:20px;color:${brCol(r.score)}">${sgn(r.score)}</b> <b style="color:${brCol(r.score)}">${escH(r.label)}</b> <span class="mut">with your points then, price ${fp(r.px)}</span></div>
       <div class="brfull">${r.parts.flatMap(q=>q[0]==="options"&&r.split?[["Option walls",q[1],r.split.walls,q[3],"options"],["Max pain",q[1],r.split.pain,r.split.txt,"options"]]:[[...q,q[0]]]).map(([n,v,p,txt,w])=>`<b>${n==="trend"?"Trend":escH(BRN[n]||n).replace(/ \(.*| after.*/,"")}</b><i class="${upc(p)}">${v==null?"no data":!r.points[w]?"0 points":`${sgn(p)} of ${n==="Max pain"?Math.round(r.points[w]*.4):r.points[w]}`}</i><span>${escH(txt||"")}</span>`).join("")}</div>`
-      :`<div class="mut" style="margin-top:8px">${k.past?"What the tools said wasn't saved then.":"The app wasn't running when this downtrend started, so there is no reading and no chance for it."}</div>`}</div>`;
-  document.getElementById("tkX").onclick=()=>{tkSel=null;box.innerHTML="";document.querySelectorAll("#tkTab tr").forEach(z=>z.classList.remove("sel"));};
+      :`<div class="mut" style="margin-top:8px">${k.past?"What the tools said wasn't saved then.":"The app wasn't running when this downtrend started, so there is no reading for it."}</div>`}</div>`;
+  document.getElementById("tkX").onclick=()=>{tkAt=null;tkPick(null);};
   if(k.hl)tkChart(k);
 }
 /* candles from 5 days before the start to the return, with the start, the adds and the old high */
@@ -1442,7 +1768,7 @@ function brSesBox(){
   const R=brain.sessions||[];if(!brOwn())return"";const b=x=>`<b>${x}</b>`;
   if(!R.length)return brFold("ses","Sessions",brDim("no data yet"),`<div>The first ones load about a minute after a start.</div>`);
   const last=R.at(-1),day=R.filter(r=>Math.floor(r.end/86400)===Math.floor(last.end/86400)),top=day.reduce((a,r)=>r.mv>a.mv?r:a),done=day.length===3&&!last.live;
-  return brFold("ses","Sessions",`${brDim(SEN[last.k]+(last.live?" now":""))} <span class="${upc(last.mv)}">${pcv(last.mv)||"0.00%"}</span>`,`<div>Who moved the market? The last three sessions, compared with the 4h trend. In a 4h downtrend, New York against Asia and London gives points, see "Who is selling" below.</div>
+  return brFold("ses","Sessions",`${brDim(SEN[last.k]+(last.live?" now":""))} <span class="${upc(last.mv)}">${pcv(last.mv)||"0.00%"}</span>`,`<div>Who moved the market? The last three sessions, compared with the 4h trend. Who is selling, New York or Asia and London, is a tool of its own below.</div>
     <table class="brdep"><thead><tr><th>Session</th><th>Move</th><th>4h trend</th><th>Broke</th></tr></thead><tbody>${R.map(r=>`<tr><td>${b(SEN[r.k])}<br>${r.live?"now":seDay(r).replace(/ \w+$/,"")}</td><td>${seMv(r)}</td><td>${seSide(r)}${r.trend?`<br>${seTrend(r)}`:""}</td><td>${seBroke(r)}</td></tr>`).join("")}</tbody></table>
     <div>${top.mv>0?`Biggest rise ${done?`on ${seDay(last)}`:"of this trading day so far"}: ${b(SEN[top.k])}.`:`No session rose ${done?`on ${seDay(last)}`:"on this trading day so far"}.`} All of them are under History, Sessions.</div>`);
 }
@@ -1468,7 +1794,7 @@ function seDraw(){
       <tr><td colspan="3" style="padding-bottom:0">Biggest single rise</td></tr><tr>${SEK.map(k=>{const q=T[k].best;return`<td style="white-space:nowrap;text-align:left;padding:1px 0 5px;border-top:0">${q?`${b(pcv(q[0]))}<br><span class="mut">${tkDay(q[1])}</span>`:"none"}</td>`;}).join("")}</tr></tbody></table>
       <div class="mut" style="margin-top:8px">Past = the same count on about 2,100 of each session, 2018 to May 2026. The rest up to 100% was flat. The clock times are yours.</div>`),
     later=brFold("s-later","Was price higher a day later?","",`<table class="brdep"><thead><tr><th></th><th>This period</th><th>Past</th></tr></thead><tbody>${nx("After any session","next")}${nx("After resistance broke and held","nextUp")}${nx("After support broke and held","nextDown")}</tbody></table>
-      <div class="mut" style="margin-top:8px">In the past a broken level made no real difference, so it gives no points in the Brain. The Brain only uses who is selling: New York, or Asia and London.</div>`);
+      <div class="mut" style="margin-top:8px">In the past a broken level made no real difference, so it gives no points in the Brain.</div>`);
   box.innerHTML=top+`<div class="brrowh"><b>All sessions</b><select id="seWhat" aria-label="Which sessions">${[["all","Show all"],["with","Supported the trend"],["against","Against the trend"],["up","Broke resistance"],["down","Broke support"],["rise","Biggest rise"]].map(([k,n])=>`<option value="${k}" ${k===seWhat?"selected":""}>${n}</option>`).join("")}</select></div>
     <div id="seCard"></div>
     <div class="brscroll"><table class="brtab" id="seTab"><thead><tr><th>Session</th><th>Move</th><th>4h trend</th><th>Broke</th></tr></thead><tbody>${show.map(r=>`<tr data-t="${r.t}" class="${r.t===seSel?"sel":""}"><td><b>${SEN[r.k]}</b><br><span class="mut">${r.live?"now":seDay(r)}</span></td><td>${seMv(r)}${r.rise?`<br><span class="up">top rise</span>`:r.drop?`<br><span class="dn">top drop</span>`:""}</td><td>${seSide(r)}${r.trend?`<br><span class="mut">${seTrend(r)}</span>`:""}</td><td>${seBroke(r)}</td></tr>`).join("")}</tbody></table>${R.length?"":`<div class="mut" style="padding:10px">None in this period.</div>`}</div>
@@ -1699,7 +2025,7 @@ async function renderWatch(){
     b.querySelectorAll("[data-rm]").forEach(x=>x.onclick=e=>{e.stopPropagation();toggleWatch(x.dataset.rm);});
   }catch(e){b.textContent="couldn't load watchlist";}
 }
-function setCoin(c){if(!c)return;clearHist();clearAllZones();coin=c;whaleFills=[];brainReset();if(obLive)obRefresh();if(ftLive)ftRefresh();if(domTimer)domTick();try{localStorage.hl_coin=c;}catch(e){}updateWlBtn();markSym();chart.priceScale("right").applyOptions({autoScale:true});updStrip();chips();redraw();load_().then(ok=>{if(ok===false)return;loadAux();redraw();connect();if(whaleOn)whaleRefresh();else applyMarkers();document.getElementById("obBtn").classList.toggle("on",obActive());});}
+function setCoin(c){if(!c)return;clearHist();clearAllZones();coin=c;whaleFills=[];brainReset();faReset();if(obLive)obRefresh();if(ftLive)ftRefresh();if(domTimer)domTick();try{localStorage.hl_coin=c;}catch(e){}updateWlBtn();markSym();chart.priceScale("right").applyOptions({autoScale:true});updStrip();chips();redraw();load_().then(ok=>{if(ok===false)return;loadAux();redraw();connect();if(whaleOn)whaleRefresh();else applyMarkers();document.getElementById("obBtn").classList.toggle("on",obActive());});}
 async function loadMarkets(){const sym=document.getElementById("sym");let list=null;try{const r=await fetch("/api/markets");const j=await r.json();if(Array.isArray(j)&&j.length)list=j;}catch(e){}
   if(!list)list=Object.entries(COINS).map(([k,v])=>({coin:v,sym:k,vol:0}));
   sym.innerHTML=list.map(m=>`<option value="${m.coin}"${m.coin===coin?" selected":""}>${escH(NAMES[m.sym]||m.sym)}</option>`).join("");}
@@ -1897,6 +2223,7 @@ function init(){mkChart();fillTypes();chips();
   document.getElementById("drawBtn").onclick=()=>{const t=document.getElementById("tools"),o=t.classList.contains("open");closePops();if(!o)t.classList.add("open");};
   document.getElementById("hintX").onclick=()=>{clearMeasure();setTool("cursor");};
   setInterval(()=>{if(!document.hidden)loadAux();},300000);
+  setInterval(()=>{if(!document.hidden&&yKey()!==_yKey)scheduleDraw();},200);
   /* back from sleep or another app: the socket may be dead and candles missing */
   let hid=0;document.addEventListener("visibilitychange",()=>{if(document.hidden){hid=Date.now();return;}if(hid&&Date.now()-hid>60000){load_().then(ok=>{if(ok!==false){connect();loadAux();}});}});
   document.getElementById("opGo").onclick=()=>{try{localStorage.opExp=document.getElementById("opExp").value;if(coin===NDX_COIN)localStorage.opQqq=document.getElementById("opQqq").checked?"1":"0";}catch(e){}document.getElementById("opPop").classList.remove("on");drawOptionLevels();};
@@ -1924,6 +2251,7 @@ function init(){mkChart();fillTypes();chips();
   document.getElementById("brAdd").onclick=brAdd;
   document.getElementById("brHide").onclick=()=>{closePops();setBrain(false);toast("Number hidden. The 🧠 button still opens it","Undo",()=>setBrain(true));};
   document.getElementById("brToggle").onclick=()=>{closePop();setBrain(!brainOn);};brBtn();
+  document.getElementById("faTog").onclick=faToggle;faBtn();document.getElementById("waTog").onchange=e=>waSet(e.target.checked);setInterval(faLoad,30000);document.addEventListener("visibilitychange",()=>faLoad());
   setInterval(brainTick,10000);document.addEventListener("visibilitychange",brainTick);
   document.getElementById("domBtn").onclick=toggleDom;
   document.getElementById("dmX").onclick=()=>{domStop();};
@@ -1955,7 +2283,7 @@ function init(){mkChart();fillTypes();chips();
   document.addEventListener("keydown",e=>{if(e.target.tagName==="INPUT"||e.target.tagName==="SELECT")return;const m={"1":"1m","2":"5m","3":"1h","4":"4h","5":"1d","6":"1w"};if(m[e.key])setTF(m[e.key]);const tk={t:"trend",r:"ray",e:"extended",m:"measure",f:"fib",a:"vwapanchor",h:"level",c:"cursor"};if(tk[e.key])setTool(tk[e.key]);if(e.key==="i")document.getElementById("addBtn").click();if(e.key==="v")toggleCleanChart();if(e.key==="b")openBrain();if(e.key==="Escape"){closePop();closeConf();clearMeasure();setTool("cursor");document.getElementById("alerts").classList.remove("on");}});
   document.addEventListener("click",e=>{const p=document.getElementById("indPop");if(p.classList.contains("on")&&!p.contains(e.target)&&!e.target.closest("#addBtn")&&!e.target.closest(".chip"))closePop();});
   markSym();markTF();
-  load_().then(()=>{loadAux();}).then(loadIndicators).then(loadLevels).then(connect).catch(()=>{});loadWatchlist();brainTick();}
+  load_().then(()=>{loadAux();}).then(loadIndicators).then(loadLevels).then(connect).catch(()=>{});loadWatchlist();brainTick();faLoad(true);}
 function setTF(i){interval=i;try{localStorage.hl_tf=i;}catch(e){}markTF();load_().then(ok=>{if(ok===false)return;loadAux();connect();applyMarkers();});}
 init();
 </script>
