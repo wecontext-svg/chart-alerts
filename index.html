@@ -145,7 +145,7 @@
   .brtabs button{flex:1;background:none;border:0;border-radius:4px;color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;padding:6px 8px;cursor:pointer;white-space:nowrap;}
   .brtabs button:hover{color:var(--text);}
   .brpc{align-self:center;}.brbarrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin-bottom:10px;}.brbarrow .brtabs{margin:0;}
-  #brTf button{flex:none;padding:4px 11px;}
+  #brTf button{flex:none;padding:4px 10px;}@media(max-width:400px){.brTfL{display:none;}#brTf{margin-left:auto!important;}#brTf button{padding:4px 8px;}}
   .brtabs button.on{color:#fff;background:#2a2414;}
   #brPop [data-tab]{display:none;}#brPop [data-tab].on{display:block;}
   #brChart{position:relative;touch-action:pan-y;cursor:crosshair;}#brChart svg{display:block;width:100%;}
@@ -707,17 +707,17 @@ body{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-siz
 
 <div id="brain" role="button" tabindex="0" aria-label="Brain: combined reading"></div>
 <div class="pop" id="brPop">
-  <div class="ph" style="border:0;margin-bottom:2px"><b>Brain</b><span class="mut" style="margin-left:auto">Trend on</span><div class="brtabs" id="brTf" style="margin:0" role="group" aria-label="Trend timeframe"><button data-f="4h">4h</button><button data-f="1h">1h</button></div><span class="cx" data-close="brPop">✕</span></div>
+  <div class="ph" style="border:0;margin-bottom:2px"><b>Brain</b><span class="mut brTfL" style="margin-left:auto">Trend</span><div class="brtabs" id="brTf" style="margin:0" role="group" aria-label="Timeframe of the trend and the chart"><button data-f="1m">1m</button><button data-f="5m">5m</button><button data-f="1h">1h</button><button data-f="4h">4h</button><button data-f="1d">D</button><button data-f="1w">W</button></div><span class="cx" data-close="brPop">✕</span></div>
   <div class="brmain" role="tablist"><button data-t="now" role="tab" class="on">Now</button><button data-t="hist" role="tab">History</button><button data-t="facts" role="tab">Facts</button><button data-t="al" role="tab">Alerts</button><button data-t="pts" role="tab">Points</button></div>
   <div data-tab="now" class="on">
     <div id="brBody">Loading…</div>
     <details class="brf"><summary><span>How the Brain counts</span></summary><div class="brfb">
       <p style="margin:0"><b>The number</b> goes from −100 to +100. +100 = everything favours buying here, −100 = everything is against it. From +40 in a running downtrend it says Buy zone.</p>
-      <p style="margin:0"><b>Trend vs EMA, up to <b data-w="trend" data-x="1"></b>.</b> Follows your method: a downtrend on 4h or 1h, whichever you pick at the top, adds <b data-w="trend" data-x="1"></b> from its first candle until it ends. No downtrend adds 0. It no longer waits for a lower price, because on 392 past downtrends waiting earned less than buying at the start. When the downtrend stops for less than a day and goes on, it is still the same one.</p>
+      <p style="margin:0"><b>Trend vs EMA, up to <b data-w="trend" data-x="1"></b>.</b> Follows your method: a downtrend on the timeframe of your chart adds <b data-w="trend" data-x="1"></b> from its first candle until it ends. No downtrend adds 0. When you switch the chart, the trend, the number and the history switch with it. The old highs, the chances and the next buy stay on your 4h signal. Only 4h was tested on past prices, so a downtrend on another timeframe is not a tested buy. It no longer waits for a lower price, because on 392 past downtrends waiting earned less than buying at the start. When the downtrend stops for less than a day and goes on, it is still the same one.</p>
       <p style="margin:0"><b>Option levels, up to ±<b data-w="options" data-x="1"></b>.</b> Daily walls count most (half), then weekly (a third), then monthly (a sixth). Close to a put wall adds points, close to a call wall takes them away. A put wall that price has fallen through stops helping, but does not count against buying. Max pain pulls towards itself and has its own line, up to 40% of these points, so you see what you are paid for. "Close" means within an average day's range. NDX uses its own options only. QQQ stays on the chart, but no longer changes the number. On the monthly expiry day the options that end at the New York open no longer count after it. On old option data of SPY and QQQ, 2008 to 2025, option levels did not show where price would go. Their points are your choice, not a tested setting. For SPX and NDX the walls are also worked out from the newest count of the US options clearing house, once every trading day. They stand under Option walls, are saved every day, and give no points while they are on trial.</p>
-      <p style="margin:0"><b>Order-book walls, up to ±<b data-w="walls" data-x="1"></b>.</b> Compares orders waiting to buy and to sell within 1% of price, smoothed over about 2 minutes.</p>
-      <p style="margin:0"><b>Fills, up to ±<b data-w="fills" data-x="1"></b>.</b> Compares aggressive buying and selling in the last 4 hours.</p>
-      <p style="margin:0"><b>Whales, up to ±<b data-w="whales" data-x="1"></b>.</b> Compares big buys and sells in the last 24 hours. Needs at least 3 different wallets. One wallet counts for at most a third, so one big trader can't fill the whole line.</p>
+      <p style="margin:0"><b>Order-book walls, up to ±<b data-w="walls" data-x="1"></b>.</b> Compares orders waiting to sell and to buy within 1% of price, smoothed over about 2 minutes. More waiting to sell adds points, more waiting to buy takes them away.</p>
+      <p style="margin:0"><b>Fills, up to ±<b data-w="fills" data-x="1"></b>.</b> Compares aggressive selling and buying in the last 4 hours. More selling adds points, because you buy when others sell. More buying takes them away.</p>
+      <p style="margin:0"><b>Whales, up to ±<b data-w="whales" data-x="1"></b>.</b> Compares big sells and buys in the last 24 hours. More selling adds points, more buying takes them away. Needs at least 3 different wallets. One wallet counts for at most a third, so one big trader can't fill the whole line.</p>
       <p style="margin:0"><b>Price action, up to ±<b data-w="action" data-x="1"></b>.</b> Counts how often Trend vs EMA turned up or down in the past 4 hours on 5m, and how long each trend lasted. More downtrend than uptrend adds points, like your method. It starts at 0 points, on trial: History, What works, judges it, so you can decide later if it earns points.</p>
       <p style="margin:0"><b>Bounce, up to <b data-w="bounce" data-x="1"></b>.</b> SPX and NDX only. It can only add points, never take them away. Looks at the 4h candles for a sharp, one-way drop. When its strength was above +1 in a 4h downtrend, price was on average 0.28% higher a day later, against 0.05% at other moments in a downtrend. After 5 trading days it was 0.63% against 0.28% (SPX and NDX, 2005 to 2026). That lead is small, and since 2018 it was weaker. On 6 other stock indexes, 2005 to 2020, it showed no effect at all. So it starts at 0 points. It is still shown, saved and judged. Weekends and US holidays don't count in it.</p>
       <p style="margin:0"><b>Sessions, up to ±<b data-w="sessions" data-x="1"></b>.</b> SPX and NDX only, and only in a 4h downtrend. Looks at the last three finished sessions. New York selling while Asia and London hold up is a plus. New York rising while Asia and London sell is a minus. Every session is measured against its own usual move. Since 2018 a plus was followed by better days than a minus, but from 2005 to 2017 it was the other way round. So it starts at 0 points. It is still shown, saved and judged.</p>
@@ -748,12 +748,14 @@ body{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-siz
   <div data-tab="al">
     <label>Telegram alert for</label>
     <div class="tlk3" id="brMk" role="group" aria-label="Market"></div>
-    <label>when its number with the <b id="brAlTf">4h</b> trend</label>
+    <label>on the timeframe</label>
+    <div class="tlk6" id="brAlF" role="group" aria-label="Timeframe"><button class="tlb" data-af="1m">1m</button><button class="tlb" data-af="5m">5m</button><button class="tlb" data-af="1h">1h</button><button class="tlb" data-af="4h">4h</button><button class="tlb" data-af="1d">D</button><button class="tlb" data-af="1w">W</button></div>
+    <label>when its Brain number</label>
     <div class="pp"><div><select id="brOp" aria-label="Direction"><option value="up">rises to</option><option value="down">falls to</option></select></div>
     <div><input type="number" id="brVal" value="40" min="-100" max="100" step="5" aria-label="Brain number"></div>
     <button class="add" id="brAdd">Add</button></div>
     <div id="brAlerts"></div>
-    <div class="mut" style="margin-top:8px">Checked every 30 seconds, day and night, whatever market you have open. You get one message, and it can alert again after the number moves back by 5. An alert keeps the trend (4h or 1h) it was made with.</div>
+    <div class="mut" style="margin-top:8px">Checked every 30 seconds, day and night, whatever market you have open. You get one message, and it can alert again after the number moves back by 5. An alert keeps the timeframe it was made with.</div>
     <div class="brdpal"><b style="color:var(--text)">Depth levels</b> <span class="mut">Tap to switch on. One message each per setup.</span><div id="dpAlerts"></div></div>
   </div>
   <div data-tab="pts">
@@ -1423,8 +1425,10 @@ async function armWalls(min,agg){
 }
 
 /* ---- 🧠 brain: trend + options + walls + fills + whales in one number ---- */
-let brainOn=localStorage.hl_brain!=="0",brain=null,brainHist=[],brainAt=0,brainHistAt=0,brTf=localStorage.hl_brain_tf==="1h"?"1h":"4h";
-const BRN={trend:"Trend vs EMA",options:"Option levels",walls:"Order-book walls",fills:"Fills",whales:"Whales",action:"Price action (past 4h)",bounce:"Bounce after a sharp drop",sessions:"Sessions (who is selling)"};
+let brainOn=localStorage.hl_brain!=="0",brain=null,brainHist=[],brainAt=0,brainHistAt=0,brTf=interval;  // the trend follows the chart (setTF)
+/* a timeframe inside a sentence */
+const tfW=f=>({"1d":"daily","1w":"weekly"})[f]||f;
+const BRN={trend:"Trend vs EMA",options:"Option levels",walls:"Order book (selling adds)",fills:"Fills (selling adds)",whales:"Whales (selling adds)",action:"Price action (past 4h)",bounce:"Bounce after a sharp drop",sessions:"Sessions (who is selling)"};
 const BRK=Object.keys(BRN);
 const brCol=v=>v>=15?"#20c997":v<=-15?"#ff5c57":"#aab4c4",sgn=v=>(v>0?"+":v<0?"−":"")+Math.abs(v);
 const brIsOpen=()=>document.getElementById("brPop").classList.contains("on");
@@ -1443,7 +1447,7 @@ function brainDraw(){
   if(!brain){b.textContent="Loading…";brHtml="";return;}
   brain.parts.forEach(p=>document.querySelectorAll(`#brPop [data-w="${p.k}"]`).forEach(q=>q.textContent=Math.round(p.max*q.dataset.x)));
   if(brTab==="pts")brPtsSum();
-  const col=brCol(brain.score);e.style.setProperty("--bc",col);e.textContent=`🧠 ${sgn(brain.score)}${isPhone()?"":" "+brain.label}${brain.tf==="1h"?" · 1h":""}${brain.old?" · old":""}`;
+  const col=brCol(brain.score);e.style.setProperty("--bc",col);e.textContent=`🧠 ${sgn(brain.score)}${isPhone()?"":" "+brain.label}${brain.tf!=="4h"?" · "+TFN[brain.tf]:""}${brain.old?" · old":""}`;
   const html=`<div class="brhero"><b style="color:${col}">${sgn(brain.score)}</b><b style="color:${col}">${escH(brain.label)}</b><span>${escH(nameOf(brain.coin))}</span></div>
     <div class="brscale" title="−100 = everything is against buying, +100 = everything favours it. The colours change at −40, −15, +15 and +40."><i style="left:${(Math.max(-100,Math.min(100,brain.score))+100)/2}%"></i></div>${brThen()}${brReserve()}
     ${faHalf()}${!brOwn()||faBad&&!fa?`<div class="brsec"><span>What to expect</span></div>${brCount()}${brTrip()}${brOdds()}${brLower()}${brLevel()}${brDepth()}${brSesBox()}`:!fa||fa.coin!==brain.coin?`<div class="mut" style="padding:12px 0">Loading prices…</div>`:`${faLadder()}<div class="brsec"><span>What to expect</span></div>${brCount()}${brTrip()}${brLowIn()}${faFollow()}${brSesBox()}`}${brTools()}`;
@@ -1462,19 +1466,19 @@ const brOwnC=c=>["xyz:SP500","xyz:XYZ100"].includes(c),brOwn=()=>brOwnC(brain.co
 /* 🌅 the walls from the newest count of open contracts, about a day ahead of the other option data. On trial: no points */
 function brFresh(all){
   const p=brain.parts.find(q=>q.k==="options");if(!p||!("fresh"in p))return"";const f=p.fresh,b=x=>`<b>${x}</b>`;
-  if(!f)return all?`<div style="margin-top:6px">${p.fresh_bad?"The website of the options clearing house gave no usable list at the last try, so its fresh count is missing. The app keeps trying by itself.":"The next fresh count of the options clearing house hasn't come yet. It comes once every trading day."}</div>`:"";
+  if(!f)return all?`<div style="margin-top:6px">${p.fresh_bad?"The website of the options clearing house gave no usable list at the last try, so its fresh count is missing. The app keeps trying by itself.":"There is no fresh count of the options clearing house yet. It comes in the night after every trading day."}</div>`:"";
   const W=[["near","daily"],["week","weekly"],["month","monthly"]].filter(q=>f.walls[q[0]]).map(([m,n])=>`${n} ${b(faR(f.walls[m][1]))} and ${b(faR(f.walls[m][2]))}`).join(", ");
-  return`<div style="margin-top:6px">${b("Newest count")}, ${brTime(f.t)}. Put wall and call wall: ${W}.${all?` With these walls this line would be ${b(sgn(f.pts))}. They show what was open ${f.day?`on the morning of ${faE(f.day)}`:"the evening before"}, so they are newer than the ones above. They are on trial and give no points. What works, under History, judges them. Saved on ${f.days} ${f.days===1?"day":"days"} so far.`:" On trial, they don't change the number."}</div>`;
+  return`<div style="margin-top:6px">${b("Newest count")}, ${brTime(f.t)}. Put wall and call wall: ${W}.${all?` With these walls this line would be ${b(sgn(f.pts))}. They show what was open ${f.day?`on the evening of ${faE(f.day)}`:"the evening before"}, so they are newer than the ones above. They are on trial and give no points. What works, under History, judges them. Saved on ${f.days} ${f.days===1?"day":"days"} so far.`:" On trial, they don't change the number."}</div>`;
 }
 let brWhys=localStorage.hl_brain_why==="1";
 function brWhyAll(){brWhys=!brWhys;try{localStorage.hl_brain_why=brWhys?"1":"0";}catch(e){}brOpened.forEach(k=>k.startsWith("t-")&&brOpened.delete(k));brainDraw();}
 function brTool(id){const on=!brOpened.has(id),k=id.slice(2);brOpened[on?"add":"delete"](id);brainDraw();}
 function brTools(){
-  const big=Math.max(1,...brain.parts.map(p=>p.max)),short={walls:"Order book",action:"Price action",bounce:"Bounce",sessions:"Who is selling"};
+  const big=Math.max(1,...brain.parts.map(p=>p.max)),short={walls:"Order book",fills:"Fills",whales:"Whales",action:"Price action",bounce:"Bounce",sessions:"Who is selling"};
   const row=(k,name,pts,max,v,txt,plus)=>{const id="t-"+k,open=brWhys||brOpened.has(id),w=Math.min(50,Math.abs(pts)/big*50),off=v==null||!pts,cc=pts>0?"#20c997":"#ff5c57";
     return`<button class="brt ${off?"off":""}" data-id="${id}" aria-expanded="${open}" onclick="brTool('${id}')"><span>${name}</span><span class="brbar">${off?"":`<i style="width:${w}%;left:${pts<0?50-w:50}%;background:${cc}"></i>`}</span><b ${off?"":`style="color:${cc}"`}>${v==null?"no data":sgn(pts)}</b></button>${open?`<div class="brwy">${escH(txt)}. ${max?`Can give ${plus?"up to ":"±"}${max} points.`:"Has 0 points now. You can give it some under Points."}${v!=null&&BR_LIT.includes(k)&&(k!=="trend"||(brain.lit||[]).length)?` <button class="brlink" data-id="lit-${k}" onclick="brShowOn('${k}')">Show on the chart</button>`:""}${k==="optwalls"||k==="options"?brFresh(true):""}</div>`:""}`;};
   const all=brain.parts.flatMap(p=>p.split?[["optwalls","Option walls",p.split.walls,p.max,p.v,p.txt],["pain","Max pain",p.split.pain,Math.round(p.max*.4),p.v,`${p.split.txt}. It pulls towards itself, so it mostly says that price has fallen`]]
-    :[[p.k,short[p.k]||(p.k==="trend"?`Trend ${brain.tf}`:BRN[p.k]),p.pts,p.max,p.v,p.txt,p.k==="trend"||p.k==="bounce"]]);
+    :[[p.k,short[p.k]||(p.k==="trend"?`Trend ${TFN[brain.tf]}`:BRN[p.k]),p.pts,p.max,p.v,p.txt,p.k==="trend"||p.k==="bounce"]]);
   return`<div class="brsec" style="margin-bottom:1px"><span>What makes the ${sgn(brain.score)}</span><button data-id="whys" onclick="brWhyAll()">${brWhys?"Hide reasons":"Show reasons"}</button></div>${all.map(a=>row(...a)).join("")}<div style="height:8px"></div>`;
 }
 /* the tag sits just above the live price, against the price axis */
@@ -1496,19 +1500,20 @@ function drawBrainStrip(){
 }
 function setBrain(on){brainOn=on;try{localStorage.hl_brain=on?"1":"0";}catch(e){}brBtn();if(on)brainReset();else{placeBrain();drawOverlay();}}
 function brBtn(){document.getElementById("brToggle").textContent=brainOn?"Hide the Brain number":"Show the Brain number";}
-function brTfDraw(){document.querySelectorAll("#brTf button").forEach(b=>{b.classList.toggle("on",b.dataset.f===brTf);b.setAttribute("aria-pressed",b.dataset.f===brTf);});document.getElementById("brAlTf").textContent=brTf;}
-function setBrTf(f){if(f===brTf)return;brTf=f;try{localStorage.hl_brain_tf=f;}catch(e){}brTfDraw();brainReset();drawOverlay();}
+function brTfDraw(){document.querySelectorAll("#brTf button").forEach(b=>{b.classList.toggle("on",b.dataset.f===brTf);b.setAttribute("aria-pressed",b.dataset.f===brTf);});}
+/* the last number stays until the new one is here: it says which timeframe it belongs to */
+function setBrTf(f){if(f===brTf)return;brTf=f;brTfDraw();brainHist=[];brainAt=brainHistAt=0;if(brIsOpen()&&brTab==="hist")brHistory();brainTick();drawOverlay();}
 function openBrain(){if(openOnly("brPop")){brainDraw();brAlerts();dpAlerts();if(brTab==="hist"){brHistory();brDl();}if(brTab==="pts")brPoints();if(brTab==="facts")fxDraw();if(!brain||Date.now()-brainAt>10000)brainTick();if(Date.now()-wkAt>216e5)wkLoad();}}
 /* the owner's signal: running, or how close the next one is */
 function brCount(){
-  const c=brain.count,tr=brain.parts.find(p=>p.k==="trend"),h4=brain.tf==="4h",own=brOwn(),name=`${brain.tf} signal`,lit=brain.lit||[],w=brain.pilot,
+  const c=brain.count,tr=brain.parts.find(p=>p.k==="trend"),h4=brain.tf==="4h",own=brOwn(),name=`${tfW(brain.tf)} signal`,lit=brain.lit||[],w=brain.pilot,
     show=lit.length?`<div><button class="brlink" data-id="lit" onclick="brShowOn('trend')">Show the ${lit.length} candles under the average on the chart</button></div>`:"",
     two=!own||!h4||!w||w.warn?"":`<div>Second check: with the prices of the futures market it is ${w.fut} of 50, with Hyperliquid's ${w.hl}. ${(w.hl>=w.need)===(w.fut>=w.need)?"Both say the same.":"That is close enough."}</div>`,
     see=own&&h4?brSee(["433","How much of a fall is over"],["432","Falls it never sees"],["529","Is 50 better than 36?"]):"";
   if(!c)return brFold("sig",name,tr.v==null?brDim("no data"):tr.v>0?"Downtrend is on":brDim("No downtrend"),`<div>${escH(tr.txt)}.${lit.length?` ${lit.length} of the last 50 candles closed under the EMA 50.`:""}</div>${own&&h4&&tr.v>0?`<div>When this signal comes, about <b>59%</b> of the whole way down is usually over. In half of past falls it was between 34 and 82%.</div>`:""}${show}${two}${see}`);
   const[n,need,was]=c,up=n>was,near=n>=need-6&&up;
   return brFold("sig",name,`${brDim("Not yet,")} <span style="${near?"color:#ffb300":""}">${n} of ${need} candles</span>`,`<div class="brcnt"><i style="width:${Math.min(100,n/need*100)}%;background:${near?"#ffb300":"#6fb1ff"}"></i></div>
-    <div>${n===was?"The same as 6 candles ago.":`${up?"Rising":"Falling"}: it was ${was} six candles ago.`} Your signal comes when ${need} of the last 50 candles closed under the EMA 50.${near&&h4?` When it rose to 30, a downtrend started within 10 days in 93 of 121 past cases, typically 24 hours later. That says when your signal comes, not that price will rise.`:""}${own?" Lower buy level shows up here once it starts, and Depth levels after a Bounce setup.":""}</div>${show}${two}${see}`);
+    <div>${n===was?"The same as 6 candles ago.":`${up?"Rising":"Falling"}: it was ${was} six candles ago.`} Your signal comes when ${need} of the last 50 candles closed under the EMA 50.${near&&h4?` When it rose to 30, a downtrend started within 10 days in 93 of 121 past cases, typically 24 hours later. That says when your signal comes, not that price will rise.`:""}${own&&(h4||brain.tf==="1h")?" Lower buy level shows up here once it starts, and Depth levels after a Bounce setup.":""}</div>${show}${two}${see}`);
 }
 /* the word of a signal: colour, usual time, of 100 that took over 60 days */
 const BRSP={slow:["Slow","#ff5c57","about 10 weeks",54],notslow:["Not slow","#20c997","about 2½ weeks",22]};
@@ -1575,7 +1580,7 @@ function brLevel(raw){
     where=at?`Price is there now${l.away<-.05?`, ${(-l.away).toFixed(1)}% below it`:""}.`:l.hit?`Reached on ${new Date(l.hit*1000).toLocaleString([],{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}. Price is now ${l.away.toFixed(1)}% above it.`:`Not reached yet. Price must fall ${Math.max(.1,l.away).toFixed(1)}% more.`,
     time=l.day>l.days?`The ${l.days} trading days after the start are over.`:left?`Day ${l.day} of ${l.days} after the start, ${left} trading day${left===1?"":"s"} left.`:`Last of the ${l.days} trading days after the start.`;
   return(raw?brRaw:brFold)("lvl",`Lower buy level ${brDim(fp(l.level))}`,at?"There now":l.hit?`Reached${brDim(`, now ${l.away.toFixed(1)}% above`)}`:`${Math.max(.1,l.away).toFixed(1)}% lower`,`<div>One average day's range below the start (${fp(l.start)}). ${where} ${time} It gives no points. It is a place for an add, not a reason to wait with the first buy.</div>
-    ${brBase("lvl2","What happened in past cases",`392 downtrends on 4h, SPX and NDX, 2005 to 2026${brain.tf==="1h"?". They say nothing about 1h":""}.
+    ${brBase("lvl2","What happened in past cases",`392 downtrends on 4h, SPX and NDX, 2005 to 2026${l.tf==="1h"?". They say nothing about 1h":""}.
     <br>• In about half of them price closed at this level within 2 weeks.
     <br>• The other half were typically back at the old high after ${WAIT[3]} days. Whoever waited missed them.
     <br>• Buying at the start earned ${WAIT[0]}% per downtrend. Waiting for this level earned ${WAIT[1]}%, with a missed one counted as 0. It was the same in 2005 to 2017 and in 2018 to 2026.`)}`);
@@ -1652,7 +1657,7 @@ function faRungs(){
     if(faAll||i<3||same)add("old"+g[0].start,g[0].target,"old",`${same?"Real top, high":"Old high"} of ${when}`,T(g[0].target),{k:g[0],g,...(same?{top}:{})});});
   if(top&&!met)add("top",top[0],"top",`Real top of ${faD(top[1])}`,T(top[0]),{top});
   /* a downtrend that has just begun has no record yet */
-  if(o&&brTf==="4h"&&(o.drop?!F.some(k=>k.target===o.target):!F.length||faAll))add("t10",o.target,o.drop?"old":"t10",o.drop?"Old high":"10-day high",T(o.target));
+  if(o&&(o.drop?!F.some(k=>k.target===o.target):!F.length||faAll))add("t10",o.target,o.drop?"old":"t10",o.drop?"Old high":"10-day high",T(o.target));
   if(cur&&cur.buys>1&&(!cur.plan||faAll))add("goal",cur.goal,"goal","Planned profit",cur.plan?`was there ${faD(cur.plan)}`:T(cur.goal),{k:cur});
   const W=faWalls().slice(0,faAll?3:1);
   for(const[f,c,n]of[["call_wall","call","Call wall"],["put_wall","put","Put wall"],...(faAll?[["max_pain","pain","Max pain"]]:[])]){
@@ -1667,7 +1672,7 @@ function faRungs(){
   if(faAll){
     const d=brain.depth,l=brain.level;
     if(d)d.levels.forEach((q,i)=>add("dep"+i,q.price,"dep",`Depth level ${i+1}`,q.hit?"reached":`${d.shares[0][i]}% stopped above`));
-    if(l)add("lvl",l.level,"lvl",`Lower buy level${brain.tf==="1h"?", 1h":""}`,l.at?"there now":l.hit?"reached":"");
+    if(l)add("lvl",l.level,"lvl",`Lower buy level${l.tf==="1h"?", 1h":""}`,l.at?"there now":l.hit?"reached":"");
     if(o&&o.low)add("r5",o.low,"r5","1 in 5 within 30 days","");
   }
   return R.sort((a,b)=>b.p-a.p);
@@ -1820,7 +1825,7 @@ function faFollow(){
 const BR_LIT=["trend","optwalls","pain","sessions"];
 let brLit=null,brLitT=0;
 function brShowOn(k,id){
-  const q={coin,lines:[],spans:[]},sec={"4h":14400,"1h":3600}[brTf],W=fa&&fa.coin===coin?faWalls():[];if(!brain||brain.coin!==coin)return;
+  const q={coin,lines:[],spans:[]},sec={"1m":60,"5m":300,"1h":3600,"4h":14400,"1d":86400,"1w":604800}[brain.tf],W=fa&&fa.coin===coin?faWalls():[];if(!brain||brain.coin!==coin)return;
   if(k==="trend"){(brain.lit||[]).forEach(t=>q.spans.push([t,t+sec,"239,83,80"]));q.name=`${q.spans.length} of 50 candles under the EMA 50`;}
   if(k==="sessions"){(brain.sessions||[]).forEach(r=>q.spans.push([r.t,r.end,r.mv>0?"38,166,154":"239,83,80",`${SEN[r.k]} ${pcv(r.mv)||"0%"}`]));q.name="The last three sessions";}
   if(k==="optwalls")[["call_wall","Call wall",FAC.call],["put_wall","Put wall",FAC.put]].forEach(([f,n,c])=>{const g={};W.forEach(w=>{if(w[f])(g[w[f]]=g[w[f]]||[]).push(w.n);});Object.entries(g).forEach(([p,v])=>q.lines.push([+p,c,`${n}, ${v.join(" + ")}`]));});
@@ -2068,9 +2073,9 @@ async function brHistory(){
   if(!d||!d.rows){msg.textContent="Couldn't load the history. Tap the tab again to retry.";return;}
   if(d.rows.length<2){msg.textContent=brNone(c,f,d.since);return;}
   brRows=d.rows;brMarks=d.marks||[];brCandles();brKey(d.marks_ok!==false);brPick(brRows.find(r=>r[0]===brSel)||brRows.at(-1),true);brList();
-  msg.innerHTML=`Saved since ${brTime(d.since)}, every 5 minutes. Tap the graph or a row to see that moment in full.${d.rules_at&&d.rows[0][0]<d.rules_at?` Readings before ${brTime(d.rules_at)} were made with older rules, so don't compare them with newer ones.`:""}`;
+  msg.innerHTML=`This is the history with the <b>${tfW(f)} trend</b>. Each timeframe has its own. Saved since ${brTime(d.since)}, every 5 minutes. Tap the graph or a row to see that moment in full.${d.rules_at&&d.rows[0][0]<d.rules_at?` Readings before ${brTime(d.rules_at)} were made with older rules, so don't compare them with newer ones.`:""}`;
 }
-const brNone=(c,f,since)=>["xyz:SP500","xyz:XYZ100"].includes(c)||since?`The history with the ${f} trend has just started. A reading is saved every 5 minutes, so look again in a few minutes.`:`History is saved for SPX and NDX, and for any market where you set a Brain alert. ${nameOf(c)} has none yet.`;
+const brNone=(c,f,since)=>brain&&brain.coin===c&&brain.tf===f&&(brain.parts.find(p=>p.k==="trend")||{}).v==null?`There is no history on ${tfW(f)} yet, because this market has too few ${tfW(f)} candles. The trend needs 101 of them.`:["xyz:SP500","xyz:XYZ100"].includes(c)||since?`The history with the ${tfW(f)} trend has just started. A reading is saved every 5 minutes, so look again in a few minutes.`:`History is saved for SPX and NDX, and for any market where you set a Brain alert. ${nameOf(c)} has none yet.`;
 const pcv=v=>v==null?"":`${v>0?"+":v<0?"−":""}${Math.abs(v).toFixed(2)}%`,upc=v=>!v?"":v>0?"up":"dn";
 /* important moments: where a 4h downtrend began, a Bounce setup appeared, the Brain reached the Buy zone */
 let brMarks=[];
@@ -2114,7 +2119,7 @@ function brList(){
     <div class="brscroll"><table class="brtab"><thead><tr><th>Time</th><th>Brain</th>${BRS.map(n=>`<th>${n}</th>`).join("")}${act?"<th>Price action</th>":""}<th>Sessions</th><th>Max pain</th><th>Turns 5m</th><th>Bounce</th><th>Chance</th><th>Price</th><th>4 h later</th><th>1 day later</th></tr></thead><tbody>${use.slice(0,brMore).map(r=>
       `<tr data-t="${r[0]}" class="${r[0]===brSel?"sel":""}"><td>${brTime(r[0])}${brAt(r[0]).map(k=>" "+brIcon(k)).join("")}</td><td><b style="color:${brCol(r[1])}">${sgn(r[1])}</b></td>${r[3].slice(0,act?6:5).map(cell).join("")}${cell(r[3][7])}${r[10]==null?`<td class="mut">no data</td>`:cell(r[10])}${turns(r[8],0)}${r[9]==null?`<td class="mut">no data</td>`:`<td class="${r[9]>=.5?"up":""}">${sgn(Math.round(r[9]*200)/100)}</td>`}<td>${r[4]==null?`<span class="mut">none</span>`:brP(r[4])}</td><td>${fp(r[2])}</td>${late(r,4,r[6])}${late(r,24,r[7])}</tr>`).join("")}</tbody></table>${use.length?"":`<div class="mut" style="padding:10px">None of these moments in this period.</div>`}</div>
     ${lost?`<div class="mut" style="margin-top:7px">${lost===1?"1 mark is":lost+" marks are"} only on the graph, because the app has no reading within 30 minutes after ${lost===1?"it":"them"}.</div>`:""}
-    ${brStep==="setups"?`<div class="mut" style="margin-top:7px">${brIcon("down")} the 4h trend turned down. ${brIcon("setup")} Bounce closed above +1 in a 4h downtrend, at most once in 7 days. ${brIcon("zone")} the Brain rose to +40 or more in a ${brTf} downtrend, with the points you have set now. They mark moments, they don't promise a rise.</div>`:""}
+    ${brStep==="setups"?`<div class="mut" style="margin-top:7px">${brIcon("down")} the 4h trend turned down. ${brIcon("setup")} Bounce closed above +1 in a 4h downtrend, at most once in 7 days. ${brIcon("zone")} the Brain rose to +40 or more in a ${tfW(brTf)} downtrend, with the points you have set now. They mark moments, they don't promise a rise.</div>`:""}
     ${use.length>brMore?`<button class="add" id="brMoreB" style="width:100%;margin-top:8px">Show more (${use.length-brMore} left)</button>`:""}
     ${brFold("h-list","How to read this table","",`<div>Max pain = its part of the option points. Turns = how many times the 5m trend turned up ▲ or down ▼ in the 4 hours before. Bounce = its strength, high from +1. "Big moves" = the Brain moved 5 points or more. After a week, one reading per 15 minutes is kept, for a year. All numbers here use the points you have set now, also for older moments. Only the small numbers inside the option reasons stay as they were saved.</div>`)}`;
   document.querySelectorAll("#brStep button").forEach(b=>b.onclick=()=>{brStep=b.dataset.s;brMore=60;brList();});
@@ -2152,7 +2157,7 @@ async function brScore(){
   const c=coin,f=brTf,hh=brHours,race=hh==="race",box=document.getElementById("brScore");
   let d;try{d=await(await fetch(`/api/brainscore?coin=${encodeURIComponent(c)}&tf=${f}&h=${hh}`)).json();}catch(e){}
   if(c!==coin||f!==brTf||hh!==brHours)return;
-  const later={4:"4 hours",24:"1 day",168:"7 days",race:"Old high first"},p=v=>Math.round(v*100)+"%",nm={brain:"Brain number",trend:`${race?"4h":f} trend`,options:"Options",walls:"Order-book walls",fills:"Fills",whales:"Whales",action5m:"Price action 5m",bounce:"Bounce",sessions:"Sessions",pain:"Max pain",optwalls:"Option walls",fresh:"Fresh walls (newest count)"};
+  const later={4:"4 hours",24:"1 day",168:"7 days",race:"Old high first"},p=v=>Math.round(v*100)+"%",nm={brain:"Brain number",trend:`${race?"4h":TFN[f]} trend`,options:"Options",walls:"Order-book walls",fills:"Fills",whales:"Whales",action5m:"Price action 5m",bounce:"Bounce",sessions:"Sessions",pain:"Max pain",optwalls:"Option walls",fresh:"Fresh walls (newest count)"};
   const ver={early:["Too early",""],good:["Works so far","up"],bad:["Wrong way so far","dn"],none:["No clear difference",""]},L=k=>d&&d.learn&&d.learn[k==="action5m"?"action":k],all=["brain",...BRK.map(k=>k==="action"?"action5m":k),"pain","optwalls",...(brOwnC(c)?["fresh"]:[])];
   const head=`<div class="brtabs" id="brHours" aria-label="The question">${[4,24,168,...(brOwnC(c)?["race"]:[])].map(k=>`<button data-h="${k}" class="${String(k)===String(hh)?"on":""}">${k===4?"After ":""}${later[k]}</button>`).join("")}</div>`;
   const side=(s,w)=>!s?"":`<p><span class="brver ${ver[s.verdict][1]}">${ver[s.verdict][0]}</span>Said <b>${w}</b>: ${race?`the ${w==="buy"?"old high":"lower price"} came first`:`price ${w==="buy"?"rose":"fell"}`} <b>${p(s.right)}</b> of the time, ${race?"the distance alone says":"usual"} ${p(s.usual)}.${race?"":` Average ${pcv(s.avg)||"0%"}.`}<br><span class="mut">${s.cases} separate ${s.cases===1?"case":"cases"}${s.verdict==="early"?`, needs ${d.need}`:""}</span></p>`;
@@ -2163,7 +2168,7 @@ async function brScore(){
       :`<div class="mut">No live results yet. The first ones come ${later[hh]} after the first saved reading${brOwnC(c)?", and not over a weekend or holiday":""}.</div>`)+
     (d.tools&&d.tools.length?d.tools:race||brOwnC(c)?all.filter(k=>!race||k==="brain"||L(k)).map(k=>({k,none:!race})):[]).map(tool).join("")+
     (race||!d.readings?"":`<div class="brs"><b>Chance to reach the target</b><p>${d.chance?`Said <b>${p(d.chance.said)}</b> on average, it happened <b>${p(d.chance.was)}</b> of the time <span class="mut">(${d.chance.days} days)</span>`:`<span class="mut">First results come 30 days after installing this version.</span>`}</p></div>`)+
-    `<div class="mut brs">The Brain says buy from +15 and sell from −15, counted with the points you have set now. A tool says buy or sell once it is at a fifth of its scale, whatever points it has. ${race?"Races that overlap count as one case. When both prices were touched in the same 4h candle, the lower one counts as first. Points of 100 = how much the chance changes when a tool goes from its middle to fully for buying.":`Price action says buy when the past 4 hours had more downtrend than uptrend, like your method, and sell the other way round. Readings close together count as one case. Readings before a weekend or US holiday don't count. Old prices are counted the same way, on SPX and NDX together. The Brain number there was made with Trend 40, Options 25 and Bounce 20, the starting points before Bounce went to 0. A verdict needs ${d.need} cases and a difference that luck rarely gives.`}</div>`);
+    `<div class="mut brs">The Brain says buy from +15 and sell from −15, counted with the points you have set now. A tool says buy or sell once it is at a fifth of its scale, whatever points it has. ${race?"Races that overlap count as one case. When both prices were touched in the same 4h candle, the lower one counts as first. Points of 100 = how much the chance changes when a tool goes from its middle to fully for buying.":`Price action says buy when the past 4 hours had more downtrend than uptrend, like your method, and sell the other way round. Order book, fills and whales say buy when others sell more than they buy, also in the readings from before 29 December 2026. Readings close together count as one case. Readings before a weekend or US holiday don't count. Old prices are counted the same way, on SPX and NDX together. The Brain number there was made with Trend 40, Options 25 and Bounce 20, the starting points before Bounce went to 0. A verdict needs ${d.need} cases and a difference that luck rarely gives.`}</div>`);
   box.querySelectorAll("#brHours button").forEach(b=>b.onclick=()=>{brHours=b.dataset.h==="race"?"race":+b.dataset.h;brScore();});
 }
 /* ---- tickets: one record per 4h downtrend, each with its own old high, SPX and NDX together.
@@ -2267,7 +2272,7 @@ function tkTable(){
 }
 /* the automatic review over all new tickets whose old high is back */
 function tkRight(){
-  const R=tk.rows.filter(k=>k.read&&k.end),n={},wait=tk.rows.filter(k=>k.read&&!k.end).length;R.forEach(k=>k.read.parts.forEach(p=>{const r=rvSay(p,k.buys<2);if(r==null)return;(n[p[0]]=n[p[0]]||[0,0])[r?0:1]++;}));
+  const R=tk.rows.filter(k=>k.read&&k.end),n={},wait=tk.rows.filter(k=>k.read&&!k.end).length;R.forEach(k=>k.read.parts.forEach(p=>{if(["walls","fills","whales"].includes(p[0])&&!(k.read.turned||[]).includes(p[0]))return;/* it still counted the other way round */const r=rvSay(p,k.buys<2);if(r==null)return;(n[p[0]]=n[p[0]]||[0,0])[r?0:1]++;}));
   return brFold("k-right","Which tool was right?",R.length?`${R.length} ${R.length===1?"ticket":"tickets"}`:brDim("no result yet"),`${R.length?`<table class="brdep"><thead><tr><th>Tool</th><th>Right</th><th>Wrong</th></tr></thead><tbody>${BRK.filter(k=>n[k]).map(k=>`<tr><td>${BRSH[k]}</td><td><b>${n[k][0]}</b></td><td>${n[k][1]}</td></tr>`).join("")}</tbody></table>`:`<div>The first result comes when a new signal is back at its old high. ${wait?`${wait} ${wait===1?"is":"are"} still waiting.`:"No new signal came yet."}</div>`}
     <div>When the old high is back, the Brain compares it with what each tool said at the start. A tool that spoke for buying was right when price came back without going 2.5% lower first. A tool that spoke against it was right when the lower price came first. A few tickets prove nothing. What works counts every candle and tells you when it is proven.</div>`);
 }
@@ -2816,7 +2821,7 @@ function init(){mkChart();fillTypes();chips();
   document.getElementById("clnBtn").onclick=toggleCleanChart;
   document.getElementById("wlBtn").onclick=openWatchlist;
   document.getElementById("wlAdd").onclick=()=>toggleWatch();
-  document.querySelectorAll("#brTf button").forEach(b=>b.onclick=()=>setBrTf(b.dataset.f));brTfDraw();
+  document.querySelectorAll("#brTf button").forEach(b=>b.onclick=()=>setTF(b.dataset.f));brTfDraw();
   document.getElementById("brOpen").onclick=openBrain;
   document.querySelectorAll("#brPop [data-t]").forEach(b=>b.onclick=()=>{fxFrom=null;brShow(b.dataset.t);});
   document.querySelectorAll("#brView button").forEach(b=>b.onclick=()=>{brView=b.dataset.v;brHistory();});
@@ -2858,7 +2863,7 @@ function init(){mkChart();fillTypes();chips();
   document.addEventListener("click",e=>{const p=document.getElementById("indPop");if(p.classList.contains("on")&&!p.contains(e.target)&&!e.target.closest("#addBtn,#tlNav,#tlAll")&&!e.target.closest(".chip"))closePop();});
   markSym();markTF();
   load_().then(()=>{loadAux();}).then(loadIndicators).then(loadLevels).then(connect).catch(()=>{});loadWatchlist();brainTick();faLoad(true);}
-function setTF(i){interval=i;try{localStorage.hl_tf=i;}catch(e){}markTF();load_().then(ok=>{if(ok===false)return;loadAux();connect();applyMarkers();});}
+function setTF(i){interval=i;try{localStorage.hl_tf=i;}catch(e){}markTF();setBrTf(i);load_().then(ok=>{if(ok===false)return;loadAux();connect();applyMarkers();});}
 /* ==== the first screen: answer, chart with levels, keys and tables ====
    It only shows what the app already knows. All names here start with tl. Phone: up to 720 px wide. */
 const tlE=i=>document.getElementById(i),tlRoot=document.documentElement,tlWide=()=>innerWidth>720;
@@ -2893,19 +2898,21 @@ function tlLoad(){
   tlPull("fl",c,60,`/api/filledorders?coin=${u(c)}&agg=3&hours=24`);
   tlPull("wh",c,60,`/api/whales?coin=${u(c)}&min=100000`);
   if(w||tlBlk==="orders")tlPull("bk",c,30,`/api/bookdominance?coin=${u(c)}&near=2`);
-  if(w)tlPull("hi",c,600,`/api/brainhistory?coin=${u(c)}&days=30&tf=${brTf}`,d=>d.rows?{rows:d.rows.map(r=>[r[0],r[1],r[3]&&r[3][3]])}:null);
+  if(w)tlPull("hi",c,600,`/api/brainhistory?coin=${u(c)}&days=30&tf=4h`,d=>d.rows?{rows:d.rows.map(r=>[r[0],r[1],r[3]&&r[3][3]])}:null);
   if(brOwnC(c))tlPull("oh",c,1800,`/api/optionhistory?coin=${u(c)}`);
   tlPull("jr","all",300,"/api/journal");tlPull("wk","all",3600,"/api/weekly");
   tlPull("br",o,60,`/api/brain?coin=${u(o)}&tf=${brTf}`);
-  tlPull("cd",o,900,`/api/candles?coin=${u(o)}&interval=4h&days=120`,d=>Array.isArray(d)&&d.length?d:null);
+  tlPull("cd",o,900,`/api/candles?coin=${u(o)}&interval=${tlCdTf()}&days=${Math.min(1500,TFDAYS[tlCdTf()])}`,d=>Array.isArray(d)&&d.length?d:null);
 }
+/* the small chart follows the big one. The phone has none, so it keeps one set of candles and asks less */
+const tlCdTf=()=>tlWide()?interval:"4h";
 /* live prices of both markets and yesterday's price, over the connection the chart already has */
 {const plain=connect;connect=function(){
   plain();const w=ws,o=tlOther();
-  w.addEventListener("open",()=>{for(const s of[{type:"activeAssetCtx",coin},{type:"activeAssetCtx",coin:o},{type:"candle",coin:o,interval:"4h"}])try{w.send(JSON.stringify({method:"subscribe",subscription:s}));}catch(e){}});
+  w.addEventListener("open",()=>{for(const s of[{type:"activeAssetCtx",coin},{type:"activeAssetCtx",coin:o},{type:"candle",coin:o,interval:tlCdTf()}])try{w.send(JSON.stringify({method:"subscribe",subscription:s}));}catch(e){}});
   w.addEventListener("message",e=>{let m;try{m=JSON.parse(e.data);}catch(x){return;}
     if(m.channel==="activeAssetCtx"&&m.data&&m.data.ctx){const s=tlD[m.data.coin]||(tlD[m.data.coin]={}),x=m.data.ctx;s.ctx={prev:+x.prevDayPx||null,px:+x.midPx||+x.markPx||null,at:Date.now()};if(m.data.coin!==coin)tlSoon();}
-    else if(m.channel==="candle"&&m.data&&m.data.s===o&&m.data.i==="4h"){const q=(tlD[o]||{}).cd;if(!q||!q.d)return;const b={time:Math.floor(m.data.t/1000),open:+m.data.o,high:+m.data.h,low:+m.data.l,close:+m.data.c,volume:+m.data.v},l=q.d.at(-1);if(b.time===l.time)q.d[q.d.length-1]=b;else if(b.time>l.time)q.d.push(b);tlSoon();}});};}
+    else if(m.channel==="candle"&&m.data&&m.data.s===o&&m.data.i===tlCdTf()){const q=(tlD[o]||{}).cd;if(!q||!q.d||!q.url.includes(`interval=${tlCdTf()}&`))return;const b={time:Math.floor(m.data.t/1000),open:+m.data.o,high:+m.data.h,low:+m.data.l,close:+m.data.c,volume:+m.data.v},l=q.d.at(-1);if(b.time===l.time)q.d[q.d.length-1]=b;else if(b.time>l.time)q.d.push(b);tlSoon();}});};}
 /* the candles on screen belong to the market that is chosen */
 /* per cent with one digit, rounded */
 const tlPc=(p,px)=>{const v=Math.round((p/px-1)*1000)/10;return(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(1)+"%";};
@@ -2922,27 +2929,27 @@ let tlSince=Date.now(),tlLiveT=Date.now(),tlWasLive=false,tlLevOk=false,tlLoadAt
 const tlLong=()=>Date.now()-tlSince>15000,tlWaitT=()=>tlLong()?"No data yet.":"Loading.";
 function tlState(b,bs){
   if(!b)return{w:"",a:tlLong()?"No answer yet.":"Loading the answer.",b:"",k:""};
-  const tf=b.tf||"4h",old=b.old?`No new prices since ${tlIsDay(b.old)?tlHm(b.old):brTime(b.old)}.`:"";
-  if(b.count){const[n,need,was]=b.count,near=n>=need-6&&n>was;return{w:"WAIT.",a:old||(near?`Close to a ${tf} downtrend.`:`No ${tf} downtrend yet.`),b:`${n} of ${need} candles`,n,need,k:"tlwait",warn:!!old,near};}
-  const t=b.parts.find(p=>p.k==="trend");if(!t||t.v==null)return{w:"",a:t&&t.txt?t.txt+".":"No trend yet.",b:"",k:""};
-  if(!(t.v>0))return{w:"WAIT.",a:old||`No ${tf} downtrend yet.`,b:"",k:"tlwait"};
+  const tf=b.tf||"4h",fw=tfW(tf),old=b.old?`No new prices since ${tlIsDay(b.old)?tlHm(b.old):brTime(b.old)}.`:"";
+  if(b.count){const[n,need,was]=b.count,near=n>=need-6&&n>was;return{w:"WAIT.",a:old||(near?`Close to a ${fw} downtrend.`:`No ${fw} downtrend yet.`),b:`${n} of ${need} candles`,n,need,k:"tlwait",warn:!!old,near};}
+  const t=b.parts.find(p=>p.k==="trend");if(!t||t.v==null)return{w:"",a:t&&t.txt?t.txt[0].toUpperCase()+t.txt.slice(1)+".":"No trend yet.",b:"",k:""};
+  if(!(t.v>0))return{w:"WAIT.",a:old||`No ${fw} downtrend yet.`,b:"",k:"tlwait"};
   /* a downtrend runs: since when, and where the next buy is */
-  const m=/started (\d+)(h| days) ago at ([\d.,]+)/.exec(t.txt||""),h=m?m[2]==="h"?+m[1]:+m[1]*24:null,p=m?+m[3].replace(/,/g,""):null;
+  const m=/started (\d+)(h| days| min) ago at ([\d.,]+)/.exec(t.txt||""),h=b.began?Math.max(0,Date.now()/1000-b.began)/3600:m?m[2]==="h"?+m[1]:m[2]===" min"?+m[1]/60:+m[1]*24:null,p=m?+m[3].replace(/,/g,""):null;
   let at=m?Date.now()/1000-h*3600:null;
-  if(p&&bs&&bs.length){const q=bs.filter(x=>Math.abs(x.close/p-1)<2e-5&&Math.abs(x.time+TLSEC[tf]-at)<129600).sort((x,y)=>Math.abs(x.time+TLSEC[tf]-at)-Math.abs(y.time+TLSEC[tf]-at))[0];if(q)at=q.time+TLSEC[tf];}
+  if(p&&!b.began&&bs&&bs.length){const q=bs.filter(x=>Math.abs(x.close/p-1)<2e-5&&Math.abs(x.time+TLSEC[tf]-at)<129600).sort((x,y)=>Math.abs(x.time+TLSEC[tf]-at)-Math.abs(y.time+TLSEC[tf]-at))[0];if(q)at=q.time+TLSEC[tf];}
   const s={run:true,start:p,at,n:36,need:36,tf};s.step=tlStep(b.coin,b.px,s,bs);
-  const hit=s.step&&b.px<=s.step.p*1.0005,fresh=h!=null&&h<24;
-  if(fresh||hit)return{...s,w:"NOW.",a:old||(fresh?`${tf} downtrend began.`:`Next buy price reached.`),b:fresh?`${old?"downtrend began ":""}${h<1?"less than an hour ago":`${h} hour${h===1?"":"s"} ago${old?"":`, at ${tlFx(p)}`}`}`:`${tlFx(s.step.p)}, your ${ordN(s.step.n)} buy`,k:"tlnow",warn:!!old};
-  return{...s,w:"HOLD.",a:old||`${tf} downtrend since ${at?faD(at):"some time"}.`,b:s.step?`Next buy ${tlFx(s.step.p)}, ${tlPc(s.step.p,b.px).replace(/[+−]/,"")} lower`:"",k:"tlhold",warn:!!old};
+  const hit=s.step&&b.px<=s.step.p*1.0005,fresh=h!=null&&h<Math.min(24,tf==="1m"||tf==="5m"?6*TLSEC[tf]/3600:24),hr=Math.floor(h);   /* 1m and 5m: the first 6 candles, as on 4h */
+  if(fresh||hit)return{...s,w:"NOW.",a:old||(fresh?`${fw[0].toUpperCase()+fw.slice(1)} downtrend began.`:`Next buy price reached.`),b:fresh?`${old?"downtrend began ":""}${h<1?`${Math.max(1,Math.round(h*60))} min ago${old?"":`, at ${tlFx(p)}`}`:`${hr} hour${hr===1?"":"s"} ago${old?"":`, at ${tlFx(p)}`}`}`:`${tlFx(s.step.p)}, your ${ordN(s.step.n)} buy`,k:"tlnow",warn:!!old};
+  return{...s,w:"HOLD.",a:old||`${fw[0].toUpperCase()+fw.slice(1)} downtrend since ${at?tf==="1m"||tf==="5m"?tlWhen(at):faD(at):"some time"}.`,b:s.step?`Next buy ${tlFx(s.step.p)}, ${tlPc(s.step.p,b.px).replace(/[+−]/,"")} lower`:"",k:"tlhold",warn:!!old};
 }
-/* the next buy: one step of 2.5 % under the last one that price has reached. SPX and NDX from the saved fall, others from their candles */
+/* the next buy: one step of 2.5 % under the last one that price has reached. An open 4h fall comes first, on every timeframe. SPX and NDX from the saved fall, others from their candles */
 function tlStep(c,px,run,bs){
   const st=fa&&fa.coin===c&&fa.step||.025,k=fa&&fa.coin===c?faOpen()[0]:null;
-  if(k&&!(run&&run.at&&k.start<run.at-172800))return{p:k.price*(1-st)**k.buys,n:k.buys+1,k,from:k.start};
+  if(k&&!(run&&run.tf==="4h"&&run.at&&k.start<run.at-172800))return{p:k.price*(1-st)**k.buys,n:k.buys+1,k,from:k.start};
   if(run&&run.start){let low=px;(bs||[]).forEach(b=>{if(run.at&&b.time>=run.at-60)low=Math.min(low,b.low);});const n=Math.max(1,Math.floor(Math.log(low/run.start)/Math.log(1-st)+1e-9)+1);return{p:run.start*(1-st)**n,n:n+1,from:run.at};}
   return null;
 }
-const tlMine=()=>tlState(tlB(),tlFits()&&interval===brTf?bars:tfBars(brTf));
+const tlMine=()=>{const b=tlB(),f=b&&b.tf||"4h";return tlState(b,f===interval?tlFits()?bars:[]:tfBars(f));};
 
 /* ---- every level of this market ---- */
 const TLK={put_wall:["PUT","Put wall",TLC.green],call_wall:["CALL","Call wall",TLC.red],max_pain:["PAIN","Max pain",TLC.ink],gamma_flip:["FLIP","Gamma flip",TLC.blue]};
@@ -2976,7 +2983,7 @@ function tlRows(){
   const top=fa&&fa.coin===coin?fa.falls.filter(k=>k.top&&!k.top_end&&k.top[0]>px).map(k=>k.top).sort((x,y)=>y[0]-x[0])[0]:null;
   if(top&&!high.some(k=>Math.abs(k.target/top[0]-1)<.001))add("top",top[0],A,"REAL TOP",`Real top of ${faD(top[1])}`,{pr:3,see:1,line:faShow?"dot":null,from:top[1],txt:goal(top[0]),u:when(top[0]),hide:!faShow});
   let ten=own&&b&&b.odds?b.odds.target:null;if(!own){const q=tfBars("4h").slice(-61,-1);if(q.length>50)ten=Math.max(...q.map(x=>x.high));}
-  if(ten>px&&!high.some(k=>Math.abs(k.target/ten-1)<5e-4)&&(!high.length||b&&b.odds&&b.odds.drop)){const run=st&&st.run;add("ten",ten,A,run?"OLD HIGH":"10D HIGH",run?"Old high":"10-day high",{pr:1,main:1,line:"goal",txt:goal(ten),u:when(ten),mk:run?"Old high":"10-day high"});}
+  if(ten>px&&!high.some(k=>Math.abs(k.target/ten-1)<5e-4)&&(!high.length||b&&b.odds&&b.odds.drop)){const run=own?b.odds.drop:(trendOf(tfBars("4h"))||{}).s==="dn";add("ten",ten,A,run?"OLD HIGH":"10D HIGH",run?"Old high":"10-day high",{pr:1,main:1,line:"goal",txt:goal(ten),u:when(ten),mk:run?"Old high":"10-day high"});}
   /* the next buy */
   const step=st&&st.step||tlStep(coin,px,null,null),sp=step?step.p:px*(1-(fa&&fa.step||.025));
   add("step",sp,A,"NEXT BUY",step?`Next buy, your ${ordN(step.n)}`:"2.5% lower than now",{pr:1,main:1,line:"dot",txt:tlPc(sp,px),mk:"Next buy",u:step?"":"-2.5%".replace("-","−")});
@@ -3036,7 +3043,7 @@ function tlSpans(tf){
 }
 /* the bars under the candles: height, name */
 function tlLanes(){
-  if(chartClean)return{h:0,l:[]};const w=tlWide()&&innerHeight>509,l=[["1h","1H"],["4h","4H"],["1d","DAY"]].map(([k,n])=>({k,n,h:w?10:k===brTf?9:4,t:1}));
+  if(chartClean)return{h:0,l:[]};const w=tlWide()&&innerHeight>509,l=[...(interval==="1m"||interval==="5m"?[[interval,interval==="1m"?"1 MIN":"5 MIN"]]:[]),["1h","1H"],["4h","4H"],["1d","DAY"],...(interval==="1w"?[["1w","WEEK"]]:[])].map(([k,n])=>({k,n,h:w?10:k===brTf?9:4,t:1}));
   if(brainOn)l.push({k:"brain",n:"BRAIN",h:w?10:4});if(w&&innerHeight>609)l.push({k:"fills",n:"FILLS",h:10},{k:"whales",n:"WHALES",h:10});
   let y=w?3:4;l.forEach(q=>{q.y=y;y+=q.h+(w?2.5:7);});return{h:y+(w?1:0),l,w};
 }
@@ -3087,13 +3094,13 @@ function tlLaneDraw(W,FW,PH,L){
     const t=(L.w||FW-W-tlSafeR>190)&&tlLaneT[q.k];if(t){octx.font=`400 11px ${TLF}`;octx.textAlign="right";octx.fillStyle=t[1];octx.fillText(t[0],FW-10-tlSafeR,y+q.h/2+.5);}});
   octx.restore();
 }
-/* one value from -1 to 1 per candle: the saved Brain number, its fills part, and big buys minus big sells */
+/* one value from -1 to 1 per candle: the saved Brain number, more buying or selling in the fills (its part of the Brain, turned), and big buys minus big sells */
 const tlCellC={};
 function tlCells(k){
   const src=k==="brain"?brainHist:k==="fills"?tlV("hi"):tlV("wh"),key=[coin,interval,bars.length,bars[0].time,(src&&(src.rows||src.fills||src).length)||0,brainHistAt,brTf,tlD[coin]&&tlD[coin].wh?tlD[coin].wh.ok:0].join();
   if((tlCellC[k]||{}).key===key)return tlCellC[k].v;const v=[],n=[];
   const put=(t,x)=>{const i=faBar(t);if(i<0||i===bars.length-1&&t>=bars[i].time+TLSEC[interval])return;v[i]=(v[i]||0)+x;n[i]=(n[i]||0)+1;};
-  if(k==="brain")(src||[]).forEach(([t,x])=>put(t,x));else if(k==="fills")(src?src.rows:[]).forEach(r=>r[2]!=null&&put(r[0],r[2]));else(src?src.fills:[]).forEach(f=>put(f.t/1000,f.side==="B"?f.ntl:-f.ntl));
+  if(k==="brain")(src||[]).forEach(([t,x])=>put(t,x));else if(k==="fills")(src?src.rows:[]).forEach(r=>r[2]!=null&&put(r[0],-r[2]));else(src?src.fills:[]).forEach(f=>put(f.t/1000,f.side==="B"?f.ntl:-f.ntl));
   if(k==="whales"){const m=[...v].map(x=>Math.abs(x||0)).sort((a,b)=>b-a)[Math.floor(v.length*.02)]||1;for(let i=0;i<v.length;i++)if(v[i]!=null)v[i]=Math.max(-1,Math.min(1,v[i]/m));}
   else{const m=k==="brain"?60:Math.max(1,((tlB()||{parts:[]}).parts.find(p=>p.k==="fills")||{}).max||5);for(let i=0;i<v.length;i++)if(v[i]!=null)v[i]=Math.max(-1,Math.min(1,v[i]/n[i]/m));}
   tlCellC[k]={key,v};return v;
@@ -3176,7 +3183,7 @@ function tlNews(){
   sp.forEach(([f,,s],i)=>{const t=f+14400;if(i<1||t>now)return;const was=sp[i-1][2];add(t,s==="dn"?"4h downtrend began":s==="up"?"4h uptrend began":`4h ${was==="dn"?"downtrend":"uptrend"} ended`);});
   if(b4.length>60){const L=trendP().len||50,e=ema(b4.map(b=>b.close),L);for(let i=b4.length-1;i>L;i--){const t=b4[i].time+14400;if(t>now)continue;if(t<=since)break;const a=b4[i].close>e[i],p=b4[i-1].close>e[i-1];if(a!==p){add(t,`4h candle closed ${a?"above":"below"} EMA ${L}`);break;}}}
   const w=tlV("wh"),big=w?(w.fills||[]).filter(f=>f.t/1000>since&&f.ntl>=250000).sort((a,b)=>b.ntl-a.ntl)[0]:null;if(big)add(big.t/1000,`A whale ${big.side==="B"?"bought":"sold"} ${obMoney(big.ntl)}`);
-  const h=brainHist.filter(q=>q[0]>since),b=tlB();if(b&&h.length>1){const d=b.score-h[0][1];if(Math.abs(d)>=5){const at=h.find(q=>Math.abs(q[1]-h[0][1])>=Math.abs(d)*.8);add(at?at[0]:b.t||now,`Brain went from ${sgn(h[0][1])} to ${sgn(b.score)}`);}}
+  const h=brainHist.filter(q=>q[0]>since),b=tlB();if(b&&(b.tf||"4h")===brTf&&h.length>1){const d=b.score-h[0][1];if(Math.abs(d)>=5){const at=h.find(q=>Math.abs(q[1]-h[0][1])>=Math.abs(d)*.8);add(at?at[0]:b.t||now,`Brain went from ${sgn(h[0][1])} to ${sgn(b.score)}`);}}
   const o=tlV("oh");if(Array.isArray(o)&&o.length>1){const a=o.at(-2),z=o.at(-1),t=Date.parse(z.date+"T12:00Z")/1000;for(const[k,n]of[["put_wall","Put wall"],["call_wall","Call wall"]])if(a[k]&&z[k]&&a[k]!==z[k]&&z.date>=new Date(since*1000).toISOString().slice(0,10))add(Math.max(since+1,Math.min(t,now)),`${n} moved from ${tlFx(a[k])} to ${tlFx(z[k])}`,faE(z.date));}
   if(fa&&fa.coin===coin)fa.falls.forEach(k=>{if(k.end)add(k.end,`Old high ${tlFx(k.target)} is back`);});
   const j=tlV("jr","all");(j&&j.entries||[]).slice(0,12).forEach(e=>add(e.ts,`Alert${e.coin===coin?"":" "+tlName(e.coin)}: ${e.label}`));
@@ -3255,7 +3262,7 @@ function tlSides(s){
   const N=tlNewL.slice(0,4);tlHtml(tlE("tlNwH"),`<span>NEW SINCE ${tlWhen(tlVisit.a).toUpperCase()}</span><span></span>`);
   tlHtml(tlE("tlNwL"),N.length?N.map(e=>`<div class="tln" title="${escH(e.s)}"><i>${e.d||tlWhen(e.t)}</i><span>${escH(e.s)}</span></div>`).join(""):`<div class="tln" style="grid-column:1/-1"><span class="tlm0">Nothing new.</span></div>`);
 }
-/* the other market as a small chart: 4h candles, EMA 50, live */
+/* the other market as a small chart: the timeframe of the big one, EMA 50, live */
 function tlSmall(o){
   const c=tlE("tlObC"),B=tlV("cd",o),w=c.clientWidth,h=c.clientHeight;if(!w||h<40)return;const g=tlCanvas(c,w,h,true);if(!B||B.length<60)return;
   const n=Math.min(B.length,Math.floor((w-52)/4.6)),K=B.slice(-n),e=ema(B.map(b=>b.close),trendP().len||50).slice(-n),lo=Math.min(...K.map(b=>b.low)),hi=Math.max(...K.map(b=>b.high)),X=i=>3+i*4.6,Y=p=>8+(hi-p)/(hi-lo||1)*(h-16),st=tlNice(hi-lo,h/42);
@@ -3266,7 +3273,7 @@ function tlSmall(o){
 }
 function tlLaneWords(){
   const f=s=>s==="up"?["up",TLC.green]:s==="dn"?["down",TLC.red]:["flat",TLC.ink],b=tlB(),d=tlThen(b),fl=tlV("fl"),wh=tlV("wh"),c=b&&b.count,o={};
-  for(const k of AUXTF){const s=tlSpans(k),l=s.at(-1);if(!l)continue;const[w,col]=f(l[2]),t=l[0]+(k==="1d"?0:TLSEC[k]);o[k]=[`${w} ${s.length>1?`since ${tlIsDay(Math.min(t,Date.now()/1000))&&k!=="1d"?tlHm(Math.min(t,Date.now()/1000)):faD(l[0])}`:"for long"}${k===brTf&&c?`, ${c[0]} of ${c[1]}`:""}`,col];}
+  for(const k of new Set([interval,...AUXTF])){const s=tlSpans(k),l=s.at(-1);if(!l)continue;const[w,col]=f(l[2]),day=k==="1d"||k==="1w",t=l[0]+(day?0:TLSEC[k]);o[k]=[`${w} ${s.length>1?`since ${tlIsDay(Math.min(t,Date.now()/1000))&&!day?tlHm(Math.min(t,Date.now()/1000)):faD(l[0])}`:"for long"}${b&&k===b.tf&&c?`, ${c[0]} of ${c[1]}`:""}`,col];}
   if(b)o.brain=[`${sgn(b.score)}${d?`, ${Math.abs(d)} ${d>0?"better":"worse"}`:""}`,TLC.amber];
   if(fl&&(fl.buy_total||fl.sell_total)){const n=fl.buy_total-fl.sell_total;o.fills=[`${tlNet(n)} in ${spanTxt(fl.covered_min||0)}`,n<0?TLC.red:TLC.green];}
   if(wh){const l=(wh.fills||[]).at(-1);if(l)o.whales=[`${tlNet(l.side==="B"?l.ntl:-l.ntl)} ${tlIsDay(l.t/1000)?"at":"on"} ${tlWhen(l.t/1000)}`,l.side==="B"?TLC.green:TLC.red];}
@@ -3439,7 +3446,8 @@ function tlClick(e){
 /* ---- every alert in one list: the Brain's number, depth levels and whales stand in ALERTS too, each with its market ---- */
 const TLM2=["xyz:XYZ100","xyz:SP500"],TLDPN={setup:"New setup",1:"Level 1",2:"Level 2",3:"Level 3"};
 const tlAlS={ba:0,dp:0,wa:0};   /* goes up with every change, so an older answer never overwrites it */
-let tlBa=null,tlDp=null,tlWa=null,tlAlAt=0,tlAlBad=false,tlAlC=null,tlBackTo=null;   /* tlAlC: the market chosen for a new alert, null = the one on the chart */
+let tlBa=null,tlDp=null,tlWa=null,tlAlAt=0,tlAlBad=false,tlAlC=null,tlAlF=null,tlBackTo=null;   /* tlAlC: the market chosen for a new alert, null = the one on the chart. tlAlF: the same for the timeframe */
+const tlAlTf=()=>tlAlF||interval;
 /* NDX and SPX as everywhere in this look, other markets by their name */
 const tlNm=c=>TLM2.includes(c)?tlName(c):nameOf(c);
 /* all alerts that are on, of every market */
@@ -3450,11 +3458,16 @@ async function tlAlLoad(now){
   if(Array.isArray(a)&&s.ba===tlAlS.ba)tlBa=a;if(d&&d.on&&s.dp===tlAlS.dp)tlDp=d.on;if(w&&!w.error&&s.wa===tlAlS.wa)tlWa=w;tlAlBad=!Array.isArray(a);if(tlAlBad)tlAlAt-=50000;tlAlDraw();tlSoon();
 }
 /* the Brain's number of a market, if the page has it for this trend */
-const tlScore=(c,tf)=>{const b=c===coin?tlB():tlV("br",c);return b&&(b.tf||"4h")===tf?b.score:null;};
+const tlScore=(c,tf)=>{for(const b of[c===coin?tlB():tlV("br",c),tlV("b"+tf,c)])if(b&&(b.tf||"4h")===tf)return b.score;return null;};
+/* the numbers that the alert pages show: the chosen timeframe of NDX, SPX and the open market, and every alert's own */
+function tlAlPull(){
+  if(document.hidden||!tlAlOpen())return;const L=[...(tlBa||[]).map(a=>[a.coin,a.tf||"4h"]),...(brIsOpen()?[...TLM2,coin].map(c=>[c,tlAlTf()]):[])];
+  for(const[c,f]of new Map(L.map(x=>[x.join(),x])).values())if(tlScore(c,f)==null||(tlD[c]||{})["b"+f])tlPull("b"+f,c,30,`/api/brain?coin=${encodeURIComponent(c)}&tf=${f}`);
+}
 const tlArow=(c,n,d,r,go)=>`<div class="lv tlar"><div class="t"><b>${escH(c)}</b><div class="ti"${go?` data-ago="${go}"`:""}><div class="n">${n}</div><div class="d">${d}</div></div>${r}</div></div>`;
 function tlAlDraw(){
-  const at=c=>(TLM2.indexOf(c)+3)%3,B=[...(tlBa||[])].sort((a,b)=>at(a.coin)-at(b.coin)||a.coin.localeCompare(b.coin)||b.value-a.value);
-  const br=B.map(a=>tlArow(tlName(a.coin),`Brain ${a.op==="up"?"rises":"falls"} to ${sgn(a.value)}`,`${a.tf||"4h"} trend<span data-bn="${escH(a.id)}"></span>`,`<span class="x" data-bx="${escH(a.id)}" role="button" aria-label="Delete this alert">✕</span>`)).join("");
+  const at=c=>(TLM2.indexOf(c)+3)%3,B=[...(tlBa||[])].sort((a,b)=>at(a.coin)-at(b.coin)||a.coin.localeCompare(b.coin)||TLSEC[a.tf||"4h"]-TLSEC[b.tf||"4h"]||b.value-a.value);
+  const br=B.map(a=>tlArow(tlName(a.coin),`Brain ${a.op==="up"?"rises":"falls"} to ${sgn(a.value)}`,`${tfW(a.tf||"4h")} trend<span data-bn="${escH(a.id)}"></span>`,`<span class="x" data-bx="${escH(a.id)}" role="button" aria-label="Delete this alert">✕</span>`)).join("");
   const dp=TLM2.map(c=>[c,(tlDp||{})[c]||[]]).filter(x=>x[1].length).map(([c,k])=>tlArow(tlName(c),"Depth levels",k.map(i=>TLDPN[i]).join(" · "),`<span class="mut">${k.length} on ›</span>`,"al")).join("");
   const wh=tlWa&&tlWa.on?`<div class="lvh">Whale alerts</div>${tlArow("ALL",`Whales of ${obMoney(tlWa.min)} or more`,"every market that is recorded",'<span class="mut">on ›</span>',"whales")}`:"",none=tlAlBad?"The server isn't answering.":tlBa?"None yet.":"Loading.";
   tlHtml(tlE("alBrain"),`<div class="lvh tlarh"><span>Brain alerts</span><button data-ago="al">${br||dp?"add or change":"add one"} ›</button></div>${br+dp||`<div class="mut">${none}</div>`}${wh}`);
@@ -3463,7 +3476,8 @@ function tlAlDraw(){
   /* the markets to choose from: NDX, SPX, both, and the open one if it's another */
   const K=[...(TLM2.includes(coin)?[]:[coin]),...TLM2,"both"],m=tlE("brMk");m.style.gridTemplateColumns=`repeat(${K.length},1fr)`;
   tlHtml(m,K.map(c=>`<button class="tlb" data-am="${escH(c)}"><b>${c==="both"?"BOTH":escH(tlName(c))}</b><span></span></button>`).join(""));
-  m.querySelectorAll("button").forEach(b=>{const c=b.dataset.am,on=c===(tlAlC||coin),v=c==="both"?null:tlScore(c,brTf);b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);tlText(b.lastElementChild,c==="both"?"NDX and SPX":v==null?"…":`now ${sgn(v)}`);});
+  m.querySelectorAll("button").forEach(b=>{const c=b.dataset.am,on=c===(tlAlC||coin),v=c==="both"?null:tlScore(c,tlAlTf());b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);tlText(b.lastElementChild,c==="both"?"NDX and SPX":v==null?"…":`now ${sgn(v)}`);});
+  document.querySelectorAll("#brAlF button").forEach(b=>{const on=b.dataset.af===tlAlTf();b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);});
 }
 const tlAlOpen=()=>tlE("alerts").classList.contains("on")||brIsOpen()&&brTab==="al";
 /* without a method: load the list. Else add or delete one, never two at the same time: the server saves them one by one */
@@ -3480,24 +3494,26 @@ async function tlAlSend(method,q,body){
   }catch(e){toast("Couldn't reach the server");return null;}
 }
 async function brAdd(){
-  const v=parseFloat(tlE("brVal").value),op=tlE("brOp").value,f=brTf,C=tlAlC==="both"?TLM2:[tlAlC||coin],there=[],b=tlE("brAdd");
+  const v=parseFloat(tlE("brVal").value),op=tlE("brOp").value,f=tlAlTf(),C=tlAlC==="both"?TLM2:[tlAlC||coin],there=[],b=tlE("brAdd");
   if(isNaN(v)||v<-100||v>100){toast("Enter a number from −100 to 100");return;}
   b.disabled=true;tlText(b,"…");   /* the server looks up the number first, that can take a moment */
   try{for(const c of C){const d=await brAlerts("POST","",{coin:c,op,value:v,tf:f});if(!d)return;const a=d.find(x=>x.coin===c&&x.op===op&&x.value===Math.round(v)&&(x.tf||"4h")===f);if(a&&!a.armed)there.push(tlName(c));}}
   finally{b.disabled=false;tlText(b,"Add");}
   const n=C.map(tlName).join(" or ");
-  toast(there.length?`Saved for ${C.map(tlName).join(" and ")}. ${there.join(" and ")} ${there.length>1?"are":"is"} already there, so you'll hear the next time`:`Telegram when the Brain of ${n} (${f} trend) ${op==="up"?"rises":"falls"} to ${sgn(Math.round(v))}`);
+  toast(there.length?`Saved for ${C.map(tlName).join(" and ")}. ${there.join(" and ")} ${there.length>1?"are":"is"} already there, so you'll hear the next time`:`Telegram when the Brain of ${n} (${tfW(f)} trend) ${op==="up"?"rises":"falls"} to ${sgn(Math.round(v))}`);
 }
-for(const i of["alBrain","brAlerts","brMk"])tlE(i).addEventListener("click",e=>{
+for(const i of["alBrain","brAlerts","brMk","brAlF"])tlE(i).addEventListener("click",e=>{
   let t;const q=s=>e.target.closest(s);
   if(t=q("[data-am]")){tlAlC=t.dataset.am;tlAlDraw();return;}
+  if(t=q("[data-af]")){tlAlF=t.dataset.af;tlAlPull();tlAlDraw();return;}
   if(t=q("[data-bx]")){const a=(tlBa||[]).find(r=>r.id===t.dataset.bx);if(a)brAlerts("DELETE","?id="+encodeURIComponent(a.id)).then(d=>{if(d)toast("Brain alert deleted","Undo",()=>brAlerts("POST","",{coin:a.coin,op:a.op,value:a.value,tf:a.tf||"4h"}));});return;}
   if(t=q("[data-ago]")){const back=t.closest(".pop").id,was=tlBack;TLGO[t.dataset.ago]();tlBack=back;tlBackTo=was;tlNow();}
 });
 {const p=renderHealth;renderHealth=function(){tlAlDraw();tlAlLoad(true);return p();};}
 {const p=updWhAlertBtn;updWhAlertBtn=function(c){p(c);if(c&&!c.error){tlAlS.wa++;tlWa=c;tlAlDraw();tlSoon();}};}
 {const p=setCoin;setCoin=function(c){tlAlC=null;p(c);if(tlAlOpen())tlAlDraw();};}
-{const p=tlLoad;tlLoad=function(){p();tlAlLoad();if(brIsOpen()&&brTab==="al"&&!document.hidden)TLM2.forEach(c=>{if(c!==coin)tlPull("br",c,60,`/api/brain?coin=${encodeURIComponent(c)}&tf=${brTf}`);});};}
+{const p=tlLoad;tlLoad=function(){p();tlAlLoad();tlAlPull();};}
+{const p=setTF;setTF=function(i){tlAlF=null;p(i);if(tlAlOpen())tlAlDraw();};}
 {const p=tlNow;tlNow=function(){p();if(tlReady&&tlAlOpen())tlAlDraw();};}
 
 init();tlInit();
