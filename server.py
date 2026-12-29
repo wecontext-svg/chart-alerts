@@ -79,7 +79,7 @@ levels_lock = asyncio.Lock()
 # any more, but what the owner typed in there is kept.
 BACKUP_DIR = STATE_DIR / "backups"
 BACKUP_FILES = ("levels.json", "settings.json", "indicators.json",
-                "journal.json", "option_history.json", "buys.json", "tickets.json", "sessions.json",
+                "journal.json", "journal_old.jsonl", "option_history.json", "buys.json", "tickets.json", "sessions.json",
                 "trades.json", "brain_life.json", "weekly.json", "fresh_walls.json")
 BACKUP_KEEP = 14
 
@@ -446,7 +446,11 @@ def record_opt_snapshot(coin, res):
 # JOURNAL logs every fired alert with its entry price, then fills in where
 # price actually went +1h/+4h/+1d later — so you can SEE which setups work
 # on your coins instead of guessing. Feeds the 📒 view in the UI.
+# journal.json holds the newest JOURNAL_KEEP alerts. Older ones move to journal_old.jsonl, one
+# per line, and stay for good. The counts are made from all of them.
 JOURNAL_FILE = STATE_DIR / "journal.json"
+JOURNAL_OLD_FILE = STATE_DIR / "journal_old.jsonl"
+JOURNAL_KEEP = 600
 J_HORIZONS = {"1h": 3600, "4h": 14400, "1d": 86400}
 
 
@@ -455,6 +459,63 @@ def load_journal():
 
 
 JOURNAL = load_journal()
+
+
+def load_journal_old():
+    """The alerts that left journal.json, oldest first. Until 29 December 2026 the app deleted
+    them, so the first start takes back those that still lie in the daily backups."""
+    def key(e):
+        return e["id"], e["coin"], e["label"]
+    have, out = {key(e) for e in JOURNAL}, []
+
+    def take(e):
+        if isinstance(e, dict) and key(e) not in have:
+            have.add(key(e))
+            out.append(e)
+    try:
+        if JOURNAL_OLD_FILE.exists():
+            for line in JOURNAL_OLD_FILE.read_text().splitlines():
+                try:
+                    take(json.loads(line))
+                except (ValueError, KeyError):
+                    continue  # empty, or cut off by a crash
+            return out
+        for b in sorted(BACKUP_DIR.glob(f"*/{JOURNAL_FILE.name}"), reverse=True):  # the newest copy has the most results
+            try:
+                for e in json.loads(b.read_text()):
+                    take(e)
+            except (ValueError, KeyError, TypeError):
+                continue
+        out.sort(key=lambda e: e["ts"])
+        if out:
+            write_text_safe(JOURNAL_OLD_FILE, "\n".join(json.dumps(e, separators=(",", ":")) for e in out))
+            print("journal: took back", len(out), "older alerts from the backups")
+    except Exception as e:
+        print("older journal not loaded", type(e).__name__, e)
+    return out
+
+
+JOURNAL_OLD = load_journal_old()
+
+
+def journal_move():
+    """Alerts past the newest JOURNAL_KEEP go to JOURNAL_OLD_FILE once their results are in. Each
+    line starts with the line break, so one that a crash cut off doesn't spoil the next."""
+    n = 0
+    while n < len(JOURNAL) - JOURNAL_KEEP and len(JOURNAL[n].get("out") or {}) >= len(J_HORIZONS):
+        n += 1
+    if not n:
+        return
+    try:
+        with open(JOURNAL_OLD_FILE, "a") as f:
+            f.write("".join("\n" + json.dumps(e, separators=(",", ":")) for e in JOURNAL[:n]))
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError as e:
+        print("older journal not saved", e)  # they stay in journal.json until it works
+        return
+    JOURNAL_OLD.extend(JOURNAL[:n])
+    del JOURNAL[:n]
 
 
 def save_journal():
@@ -470,37 +531,45 @@ def journal_add(coin, label, price, why=None):
                     "coin": coin, "label": (label or "alert").strip()[:80],
                     "price": float(price), "out": {}, "why": why or [],
                     "dd": 0.0, "up": 0.0})
-    if len(JOURNAL) > 600:
-        del JOURNAL[:len(JOURNAL) - 600]
+    journal_move()
     save_journal()
 
 
+JOURNAL_WHY_OLD = ["1d trend up", "above EMA200", "above wkVWAP", "vol≥1.5× green", "RSI 40–65", "funding cool"]
+
+
 async def snapshot_why(session, coin, cx, background=False):
-    """Evaluate the clean-core checklist right now — stored in the journal so
-    you can later see WHAT the market looked like when a level was hit."""
+    """What the market looked like when a level was hit, stored in the journal: ✔ fits the owner's
+    way (buy low, when others sell), ✘ doesn't. Until 29 December 2026 ✔ stood for a rising
+    market (JOURNAL_WHY_OLD), so those notes are shown without marks."""
     try:
         cm = {(coin, tf): await get_candles(session, coin, tf, live=False, background=background)
               for tf in ("4h", "1d")}
         if not all(cm.values()):
-            return None  # no data is not "0 of 6"
-        fake = {"coin": coin, "timeframe": "4h", "confirm": "close"}
-        checks = [
-            ({"type": "trend", "dir": "up", "emaLen": 50, "lookback": 50,
-              "thresh": 70, "tf": "1d"}, "1d trend up"),
-            ({"type": "ema", "op": ">", "period": 200}, "above EMA200"),
-            ({"type": "vwap", "op": ">", "anchor": "week"}, "above wkVWAP"),
-            ({"type": "volspike", "mult": 1.5, "period": 20, "green": "1"}, "vol≥1.5× green"),
-            ({"type": "rsiband", "lo": 40, "hi": 65, "period": 14}, "RSI 40–65"),
-            ({"type": "funding", "op": "<", "value": 0.0001}, "funding cool"),
-        ]
-        base = ctx_from(fake, cx, cm)
-        out = []
-        for c, lab in checks:
-            cctx = ctx_from(fake, cx, cm, tf=c.get("tf")) if c.get("tf") else base
-            out.append(("✔ " if eval_condition(c, cctx) else "✘ ") + lab)
+            return None  # no data is not "0 of 7"
+        base, out = ctx_from({"coin": coin, "timeframe": "4h", "confirm": "close"}, cx, cm), []
+        for tf in ("4h", "1d"):  # with the Brain's rule
+            state = _down_start(closed_only(cm[coin, tf]))[0]
+            if state:
+                out.append(("✔ " if state == "down" else "✘ ") + tf + " downtrend")
+        for c, lab in (({"type": "ema", "op": "<", "period": 200}, "below EMA200"),
+                       ({"type": "vwap", "op": "<", "anchor": "week"}, "below wkVWAP"),
+                       ({"type": "volspike", "mult": 1.5, "period": 20, "green": "red"}, "vol≥1.5× red"),
+                       ({"type": "rsiband", "lo": 0, "hi": 40, "period": 14}, "RSI under 40"),
+                       ({"type": "funding", "op": "<", "value": 0.0001}, "funding cool")):
+            yes = eval_condition(c, base)
+            if yes or "op" not in c or eval_condition(c | {"op": ">"}, base):  # neither below nor above: no data
+                out.append(("✔ " if yes else "✘ ") + lab)
         return out
     except Exception:
         return None
+
+
+def _journal_why(why):
+    """The notes of an alert as the page shows them."""
+    if [w[2:] for w in why or []] != JOURNAL_WHY_OLD:
+        return why or []
+    return [w[2:] if w[0] == "✔" else "not " + w[2:] for w in why]
 
 
 async def price_at(session, coin, ts):
@@ -516,11 +585,16 @@ async def price_at(session, coin, ts):
     return None
 
 
+_j_failed = {}  # (alert, horizon) -> last time its price could not be looked up
+
+
 def journal_due():
-    """(entry, horizon) pairs whose outcome is now measurable."""
+    """(entry, horizon) pairs whose outcome is now measurable. Those whose price could not be
+    looked up come last, so they don't hold up the others."""
     now = time.time()
-    return [(e, h) for e in JOURNAL for h, s in J_HORIZONS.items()
-            if h not in (e.get("out") or {}) and now >= e["ts"] + s]
+    return sorted(((e, h) for e in JOURNAL for h, s in J_HORIZONS.items()
+                   if h not in (e.get("out") or {}) and now >= e["ts"] + s),
+                  key=lambda d: _j_failed.get((d[0]["id"], d[1]), 0))
 
 
 # Short-lived caches so score/confluence conditions can use option levels and
@@ -1761,32 +1835,40 @@ async def api_score_zone(request):
 
 async def api_journal(request):
     """Signal journal: recent fired alerts + per-setup outcome stats, so you
-    can see which setups actually make money on your coins."""
-    groups = {}
-    for e in JOURNAL:
+    can see which setups actually make money on your coins. A day counts once, with the average
+    of its alerts: twenty alerts on one good day are one case, not twenty."""
+    groups, every = {}, sorted([*JOURNAL_OLD, *JOURNAL], key=lambda e: e["ts"])
+    for e in every:
         groups.setdefault((e["coin"], e["label"]), []).append(e)
     stats = []
     for (coin_, label), es in groups.items():
-        row = {"coin": coin_, "label": label, "n": len(es)}
+        row = {"coin": coin_, "label": label, "n": len(es), "days": len({e["ts"] // 86400 for e in es})}
         for h in ("1h", "4h", "1d"):
-            vals = sorted(e["out"][h] for e in es if (e.get("out") or {}).get(h) is not None)
+            days = {}
+            for e in es:
+                if (e.get("out") or {}).get(h) is not None:
+                    days.setdefault(e["ts"] // 86400, []).append(e["out"][h])
+            vals = sorted(statistics.fmean(d) for d in days.values())
             if vals:
                 row[h] = {"n": len(vals),
                           "win": round(100.0 * sum(1 for v in vals if v > 0) / len(vals)),
                           "med": round(vals[len(vals) // 2], 2)}
         stats.append(row)
-    stats.sort(key=lambda r: -r["n"])
+    stats.sort(key=lambda r: (-r["days"], -r["n"]))
     # what the market does on its own: share of ALL its recent 4h candles that
     # rose. A setup that is green less often than this adds nothing.
     for coin_ in {r["coin"] for r in stats[:8]}:
         cs = closed_only(await get_candles(request.app["session"], coin_, "4h",
                                            live=False, background=True))
         if len(cs) >= 60:
-            usual = round(100.0 * sum(1 for c in cs if c["c"] > c["o"]) / len(cs))
+            usual = sum(1 for c in cs if c["c"] > c["o"]) / len(cs)
             for r in stats:
                 if r["coin"] == coin_:
-                    r["usual4h"] = usual
-    return web.json_response({"entries": JOURNAL[-100:][::-1], "stats": stats})
+                    r["usual4h"] = round(100.0 * usual)
+                    if "4h" in r:
+                        r["4h"]["verdict"] = _verdict(r["4h"]["n"], r["4h"]["win"] / 100, usual)
+    return web.json_response({"entries": [e | {"why": _journal_why(e.get("why"))} for e in every[-100:][::-1]], "stats": stats,
+                              "total": len(every), "since": every[0]["ts"] if every else None})
 
 
 async def api_test(request):
@@ -2180,6 +2262,8 @@ def eval_condition(cond, ctx):
                 return False
             if str(cond.get("green", "1")) == "1" and last["c"] < last["o"]:
                 return False  # require a green (buying) candle
+            if cond.get("green") == "red" and last["c"] >= last["o"]:
+                return False  # a red one, for the journal's notes
             return last["v"] >= float(cond.get("mult", 1.5)) * avg
         if t == "opt":
             # price vs an option level (max pain / call wall / put wall / gamma flip)
@@ -2718,7 +2802,10 @@ async def alert_loop(app):
                             px = await price_at(session, e["coin"], at)
                         except Exception as err:
                             print("journal price lookup failed", err)
-                            continue
+                            _j_failed[e["id"], h] = time.time()
+                            if time.time() - at < 14 * 86400:
+                                continue
+                            px = None  # a market that is gone
                     if e.get("price"):
                         # None = no trade data for that moment; never guessed
                         e.setdefault("out", {})[h] = round(
@@ -2958,7 +3045,7 @@ def _tool_times():
 
 BRAIN_FILE = STATE_DIR / "brain.json"
 BRAIN_RULES = _brain_rules()  # saved with every reading
-BRAIN_KEEP_DAYS = 365
+BRAIN_KEEP_DAYS = 365     # the history on the page; older ones stay, one an hour, for "What works"
 BRAIN_EVERY = 300
 BRAIN_FINE_DAYS = 7       # older readings are thinned to one per 15 minutes
 BRAIN = read_state(BRAIN_FILE, dict, {})  # coin -> [[t, score, trend, options, walls, fills, whales, px, 1h trend,
@@ -4112,7 +4199,7 @@ def _brain_then(coin, tf, now):
 
 def _brain_label(score, setup):
     return ("Buy zone" if score >= 40 and setup else "Leans buy" if score >= 15
-            else "Mixed" if score > -15 else "Leans sell" if score > -40 else "Sell pressure")
+            else "Mixed" if score > -15 else "Leans against" if score > -40 else "Against buying")
 
 
 def _brain_view(coin, base, tf):
@@ -4389,20 +4476,22 @@ async def api_brain_points(request):
     return web.json_response({"points": BRAIN_W, "default": BRAIN_W0, "before": SETTINGS.get("brain_points_before")})
 
 
-async def _rows_of(request, coin, tf):
+async def _rows_of(request, coin, tf, days=BRAIN_KEEP_DAYS):
     """_brain_rows for a page: the candles for the older rows are loaded first."""
     if coin in BRAIN and (coin, tf) not in _candles_cache:
         await get_candles(request.app["session"], coin, tf, live=False)
-    return await asyncio.to_thread(_brain_rows, coin, tf)
+    return await asyncio.to_thread(_brain_rows, coin, tf, days)
 
 
-def _brain_rows(coin, tf):
+def _brain_rows(coin, tf, days=BRAIN_KEEP_DAYS):
     """Saved readings as (time, score, price, points per tool, chance, target,
     raw readings: one per tool, then the max pain and the wall part of the options, then the fresh walls, 5m turns)
     with the trend of `tf`. The 1h trend exists only since that choice did. Each other timeframe
     is saved since 29 December 2026, before that it comes from its candles (_trend_past)."""
-    out, past = [], _trend_past(coin, tf)
+    out, past, first = [], _trend_past(coin, tf), time.time() - days * 86400
     for r in BRAIN.get(coin, []):
+        if r[0] < first:
+            continue
         if tf == "1h" and (len(r) < 9 or r[8] is None):
             continue
         if tf in BRAIN_MORE and _row_trend(r, tf, past) is None:
@@ -4420,9 +4509,14 @@ def _brain_rows(coin, tf):
 def _move_after(times, rows, i, hours):
     """Price change in % from reading i to `hours` later; None when that is still
     to come or the app wasn't saving then."""
-    j = bisect.bisect_left(times, times[i] + hours * 3600)
-    if j == len(rows) or times[j] - times[i] - hours * 3600 > 1800:
+    then = times[i] + hours * 3600
+    j = bisect.bisect_left(times, then)
+    if j == len(rows):
         return None
+    if times[j] - then > 1800:  # after a year the readings are an hour apart: the one just before
+        j -= 1
+        if then - times[j] > 1800:
+            return None
     return (rows[j][2] / rows[i][2] - 1) * 100
 
 
@@ -4592,6 +4686,13 @@ BRAIN_SCORE_MIN = 20   # separate cases needed before a tool gets a verdict
 BRAIN_SCORE_Z = 2.5    # strict, because a dozen verdicts are given at once
 
 
+def _verdict(cases, right, usual):
+    """early = too few cases, good or bad = further from the usual than luck brings, else none."""
+    z = (right - usual) / math.sqrt(max(usual * (1 - usual), 0.01) / cases)
+    return ("early" if cases < BRAIN_SCORE_MIN else
+            "good" if z >= BRAIN_SCORE_Z else "bad" if z <= -BRAIN_SCORE_Z else "none")
+
+
 def _brain_scorecard(coin, rows, hours):
     """How often price went the way each tool said, `hours` later, next to how
     often it goes that way anyway. One reading an hour; readings closer together
@@ -4631,10 +4732,8 @@ def _brain_scorecard(coin, rows, hours):
             cases = len({t // block for t, _ in got})
             right = sum(m * sign > 0 for _, m in got) / len(got)
             usual = up if sign > 0 else down
-            z = (right - usual) / math.sqrt(max(usual * (1 - usual), 0.01) / cases)
             sides[side] = {"cases": cases, "right": right, "usual": usual, "avg": statistics.fmean(m for _, m in got),
-                           "verdict": "early" if cases < BRAIN_SCORE_MIN else
-                                      "good" if z >= BRAIN_SCORE_Z else "bad" if z <= -BRAIN_SCORE_Z else "none"}
+                           "verdict": _verdict(cases, right, usual)}
         out["tools"].append({"k": k, "since": since, **sides})
     return out
 
@@ -4649,7 +4748,7 @@ async def api_brain_score(request):
     """?coin&tf&h=4|24|168|race: which tools were right. race = does the old high come before a
     price DROP_STEP lower. learn = what each tool does to that, over all markets and years."""
     coin, tf = request.query.get("coin", ""), _brain_tf(request.query.get("tf"))
-    rows = await _rows_of(request, coin, tf)
+    rows = await _rows_of(request, coin, tf, BRAIN_LOG_KEEP)
     if request.query.get("h") == "race":
         out = await asyncio.to_thread(_race_scorecard, LIFE.get(coin) or [])
     else:
@@ -4657,7 +4756,7 @@ async def api_brain_score(request):
         out = await asyncio.to_thread(_brain_scorecard, coin, rows, h)
     if coin in OPT_DAILY:
         out["learn"] = {k: {f: v for f, v in d.items() if f != "mean"} for k, d in _brain_learned.items()}
-    rows = [r for r in rows if r[0] >= SETTINGS.get("brain_rules_at", 0)]
+    rows = [r for r in rows if r[0] >= max(SETTINGS.get("brain_rules_at", 0), time.time() - BRAIN_KEEP_DAYS * 86400)]
     times = [r[0] for r in rows]
     old = [r for r in rows if r[4] is not None and r[0] <= time.time() - 30 * 86400]
     if old:
@@ -4672,11 +4771,11 @@ async def api_brain_score(request):
 
 
 def _brain_thin(rows, now):
-    """Drop readings past the keep limit; one per 15 minutes once a week old."""
+    """One per 15 minutes once a week old, one an hour once a year old, none past BRAIN_LOG_KEEP."""
     keep, last = [], None
     for r in rows:
-        slot = r[0] // 900
-        if r[0] < now - BRAIN_KEEP_DAYS * 86400 or (r[0] < now - BRAIN_FINE_DAYS * 86400 and slot == last):
+        slot = r[0] // (3600 if r[0] < now - BRAIN_KEEP_DAYS * 86400 else 900)
+        if r[0] < now - BRAIN_LOG_KEEP * 86400 or (r[0] < now - BRAIN_FINE_DAYS * 86400 and slot == last):
             continue
         keep.append(r)
         last = slot
@@ -4917,7 +5016,9 @@ def _tool_learn(life):
 
 def _race_scorecard(rows):
     """Like _brain_scorecard, for the owner's question: how often did the old high come first after
-    a tool spoke for buying (or against it), next to what the distance alone says."""
+    a tool spoke for buying (or against it), next to what is usual: what the distance alone says,
+    corrected by how the market itself went against it in the same time. Without that a rising
+    market made useless tools look good (4 of 100 verdicts after a year, with it under 1)."""
     races, keys = _races(rows), list(BRAIN_W0)
     out = {"readings": len(races), "days": len({r[0] // 86400 for r, *_ in races}), "need": BRAIN_SCORE_MIN, "tools": []}
     if not races:
@@ -4935,19 +5036,19 @@ def _race_scorecard(rows):
         return _turned(k, r[5 + keys.index("action" if k == "action5m" else k)])
     for k in ("brain", *(t if t != "action" else "action5m" for t in keys), "pain", "optwalls", "fresh"):
         limit, since, sides = 15 if k == "brain" else 0.2, _score_since(k), {}
+        mine = [x for x in races if x[0][0] >= since]
+        went = statistics.fmean(won - _race_chance(f) for _, f, won, _ in mine) if mine else 0
         for side, sign in (("buy", 1), ("sell", -1)):
             if k == "bounce" and side == "sell":
                 continue
-            got = [(f, won, r[0], end) for r, f, won, end in races if r[0] >= since and (v := value(r, k)) is not None and v * sign >= limit]
+            got = [(f, won, r[0], end) for r, f, won, end in mine if (v := value(r, k)) is not None and v * sign >= limit]
             if not got:
                 continue
             cases = _separate((t, end) for _, _, t, end in got)
             right = statistics.fmean(won if sign > 0 else 1 - won for _, won, _, _ in got)
-            usual = statistics.fmean(_race_chance(f) if sign > 0 else 1 - _race_chance(f) for f, *_ in got)
-            z = (right - usual) / math.sqrt(max(usual * (1 - usual), 0.01) / cases)
-            sides[side] = {"cases": cases, "right": right, "usual": usual, "avg": None,
-                           "verdict": "early" if cases < BRAIN_SCORE_MIN else
-                                      "good" if z >= BRAIN_SCORE_Z else "bad" if z <= -BRAIN_SCORE_Z else "none"}
+            usual = min(1, max(0, statistics.fmean(_race_chance(f) for f, *_ in got) + went))
+            usual = usual if sign > 0 else 1 - usual
+            sides[side] = {"cases": cases, "right": right, "usual": usual, "avg": None, "verdict": _verdict(cases, right, usual)}
         out["tools"].append({"k": k, "since": since, **sides})
     return out
 
@@ -6347,10 +6448,11 @@ async def api_weekly(request):
 
 # ---------- download of the saved data ----------
 def _records_list():
-    """[(path, name in the archive, bytes)]: market data and Brain readings only,
-    never settings or alerts."""
+    """[(path, name in the archive, bytes)]: market data, Brain readings and the journal, never
+    settings or saved levels."""
     files = [f for d in (RECORD_DIR, BRAIN_LOG_DIR, PHOTO_DIR) if d.exists() for f in sorted(d.rglob("*")) if f.is_file()]
-    files += [f for f in (BRAIN_FILE, LIFE_FILE, OPTHIST_FILE, TICKETS_FILE, SESSIONS_FILE, WHALES_FILE, FEAR_FILE, WEEKLY_FILE, OCC_FILE) if f.exists()]
+    files += [f for f in (BRAIN_FILE, LIFE_FILE, OPTHIST_FILE, TICKETS_FILE, SESSIONS_FILE, WHALES_FILE, FEAR_FILE, WEEKLY_FILE, OCC_FILE,
+                          JOURNAL_FILE, JOURNAL_OLD_FILE) if f.exists()]
     out = []
     for f in files:
         try:
