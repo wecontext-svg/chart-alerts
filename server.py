@@ -2937,11 +2937,11 @@ def _tf_word(tf):
 # old high. The Brain's number is judged from the present version on, each tool from its own.
 BRAIN_VERSION = 4
 # Raised when an update moves the number, not the market: alerts then wait for the next time.
-BRAIN_ALERT_RULES = 5
+BRAIN_ALERT_RULES = 6
 # The version of each tool's reading. Raise one when that reading changes its meaning: then
 # "What works" and the learning start again for this tool only. Until 28 December 2026 every
 # update of the Brain wiped both for all tools.
-TOOL_V = {"trend": 3, "options": 2, "walls": 1, "fills": 1, "whales": 2, "action": 2, "bounce": 3, "sessions": 1}
+TOOL_V = {"trend": 3, "options": 2, "walls": 2, "fills": 1, "whales": 2, "action": 2, "bounce": 3, "sessions": 1}
 
 
 def _tool_times():
@@ -2964,8 +2964,8 @@ BRAIN_FINE_DAYS = 7       # older readings are thinned to one per 15 minutes
 BRAIN = read_state(BRAIN_FILE, dict, {})  # coin -> [[t, score, trend, options, walls, fills, whales, px, 1h trend,
 #            4h chance, 4h target, 1h chance, 1h target, action 5m, action 1h,
 #            ups 5m, downs 5m, ups 1h, downs 1h, bounce, max pain part of options, sessions, fresh walls,
-#            [trend 1m, 5m, 1d, 1w]]]; score and
-#            trend are 4h, the three 1h action values are empty from version 2 on. The score is
+#            [trend 1m, 5m, 1d, 1w], [candles under the average on each of BRAIN_TFS]]]; score and
+#            trend are 4h, a trend is 1 in a downtrend, else 0, the three 1h action values are empty from version 2 on. The score is
 #            the number shown then, walls, fills and whales are plus = buying (BRAIN_TURNED); the history recounts it with the points in use (_brain_rows)
 TOOL_SINCE = _tool_times()
 _brain_walls = {}   # coin -> (time, smoothed imbalance)
@@ -3125,6 +3125,24 @@ def _down_count(cs, ema_len=50, lookback=50, thresh=0.70):
     return sum(below[-lookback:]), _down_limit(), sum(below[-lookback - 6:-6])
 
 
+# The trend's points grow with the count: every candle under the average brings a downtrend one
+# step closer, and at its start (36 of 50) they are full. The owner asked for that on 29 December
+# 2026. It is no buy before the start: on SPX and NDX, 2005 to 2026, a downtrend followed within
+# 10 days in about half of the 794 times the count rose to 30, price was then usually lower at the
+# start, and the days after such early moments were no better than usual. So Buy zone, tickets,
+# What works and the learning still go by the downtrend itself (1 or 0).
+def _trend_part(n):
+    """The part of the trend's points that `n` candles under the average give, 0..1. 1 = a downtrend."""
+    return None if n is None else min(1.0, n / _down_limit())
+
+
+def _under_count(cs, ema_len=50, lookback=50):
+    """How many of the last candles closed under the average, None with too few candles."""
+    if len(cs) < ema_len + lookback + 1:
+        return None
+    return len(_down_candles(cs, ema_len, lookback))
+
+
 def _down_candles(cs, ema_len=50, lookback=50):
     """The candles behind the count, for "Show on the chart": the start of each of the last ones
     that closed under the average."""
@@ -3141,13 +3159,12 @@ async def _brain_trend(session, coin, px, tf):
         return None, f"not enough {_tf_word(tf)} candles yet"
     if state != "down":
         now = f"{_tf_word(tf)} uptrend" if state == "up" else f"no {_tf_word(tf)} trend"
-        return 0.0, now + (": no downtrend running, the old high isn't reached yet" if open_tickets(coin)
-                           else ": no downtrend entry now")
+        return 0.0, f"{now}: {_under_count(cs)} of the {_down_limit()} candles that make a downtrend. Each one adds a little, all points come when it starts"
     start = cs[i]["c"]
     days = (time.time() - (cs[i]["t"] / 1000 + _TF_SEC[tf])) / 86400
     move = (px - start) / start * 100
     ago = f"{days * 1440:.0f} min" if days < 1 / 12 else f"{days * 24:.0f}h" if days < 2 else f"{days:.0f} days"
-    # Full from the first candle: on 392 downtrends of 2005 to 2026, waiting for a price
+    # Full at its start: on 392 downtrends of 2005 to 2026, waiting for a price
     # one average day's range lower earned less than buying at the start.
     return 1.0, f"{_tf_word(tf)} downtrend started {ago} ago at {_px_text(start)}, price {move:+.1f}% since"
 
@@ -3800,15 +3817,60 @@ def _pct(p):
     return "under 5%" if n < 5 else "over 95%" if n > 95 else f"{n}%"
 
 
+# The order book is counted over the area of the owner's levels: up to the farthest of the daily,
+# weekly and monthly walls, max pain and the old highs on the chart, the same distance up and down,
+# because the longer side would always look stronger. Not nearer than BOOK_NEAR and not farther than BOOK_FAR
+# (in %): on SPX and NDX nearly all orders are closer (29 December 2026), what lies beyond is
+# mostly very low buy orders, which would lean the reading to one side for good.
+BOOK_NEAR, BOOK_FAR = 1.0, 10.0
+
+
+async def _brain_area(session, coin, px):
+    """(distance in %, name of the farthest level, its price)."""
+    at = []
+    try:  # saved option data only, like _brain_options
+        if not (await get_option_levels_cached(coin)).get("error"):
+            now = _utc_now()
+            walls = await _brain_walls_of(await load_chain(_opt_symbol(coin)), _option_day(now), _opened_day(now))
+            at = [(f"{name} {word}", walls[mode][k]) for mode, name, _ in BRAIN_EXPIRIES if not walls[mode].get("error")
+                  for k, word in (("put_wall", "put wall"), ("call_wall", "call wall"), ("max_pain", "max pain")) if walls[mode][k]]
+    except Exception as e:
+        print("brain area error", coin, type(e).__name__, e)
+    options = bool(at)
+    # the same highs as on the chart: a real top can still be open when its old high is back
+    at += [("old high", k["target"]) for k in open_tickets(coin)]
+    at += [("real top", k["top"][0]) for k in TICKETS["list"] if k["coin"] == coin and k.get("top") and not k.get("top_end")
+           and k["top"][0] > px and ("low_at" in k or not k["past"])]
+    d1 = closed_only(await get_candles(session, coin, "1d", live=False))[-10:]
+    if d1:
+        at.append(("10-day high", max(c["h"] for c in d1)))
+        if not options:  # a market without option levels: how far price went in 10 days
+            at.append(("10-day low", min(c["l"] for c in d1)))
+    name, level = max(at, key=lambda x: abs(x[1] / px - 1), default=("price", px))
+    return abs(level / px - 1) * 100, name, level
+
+
+def _book_grid(px, pct):
+    """The finest zones that surely reach pct% away: Hyperliquid sends 20 a side, the first one is cut by
+    the price. A coarse zone holds the same money as the fine ones inside it, so one book is enough."""
+    return next((n for n in (4, 3) if 19 * 10.0 ** (math.floor(math.log10(px)) - n + 1) >= px * pct / 100), 2)
+
+
+async def _book_within(session, coin, px, pct):
+    """(price, $ waiting to buy, $ waiting to sell) within pct% of it."""
+    bid, ask, book = await get_mid_and_book(session, coin, _book_grid(px, pct))
+    mid = (bid + ask) / 2
+    return mid, _band_sum(book["bids"], mid, pct, "bids"), _band_sum(book["asks"], mid, pct, "asks")
+
+
 async def _brain_book(session, coin):
-    """(price, imbalance of waiting orders within 1%), smoothed over ~2 minutes
+    """(price, imbalance of waiting orders in the area of the levels), smoothed over ~2 minutes
     because orders come and go every second."""
-    for ns in (4, 3, 2):
-        bid, ask, book = await get_mid_and_book(session, coin, ns)
-        mid = (bid + ask) / 2
-        if min(mid - book["bids"][-1]["lo"], book["asks"][-1]["hi"] - mid) / mid >= 0.01:
-            break
-    b, a = _band_sum(book["bids"], mid, 1, "bids"), _band_sum(book["asks"], mid, 1, "asks")
+    top = await get_book(session, coin, 5)
+    px = (top["bid"] + top["ask"]) / 2
+    away, name, level = await _brain_area(session, coin, px)
+    pct = max(BOOK_NEAR, min(BOOK_FAR, away))
+    mid, b, a = await _book_within(session, coin, px, pct)
     if b + a <= 0:
         return mid, None, "order book is empty"
     raw, now = (b - a) / (b + a), time.time()
@@ -3816,7 +3878,10 @@ async def _brain_book(session, coin):
     k = 1.0 if now - t0 > 600 else 1 - math.exp(-(now - t0) / 120)
     val = old + (raw - old) * k
     _brain_walls[coin] = (now, val)
-    return mid, _clip(val / 0.4), f"within 1%: {_money(a)} waiting to sell, {_money(b)} to buy"
+    why = (f"Your farthest level, the {name} {_px_text(level)}, is {away:.1f}% away, but orders count only up to {BOOK_FAR:.0f}%" if away > BOOK_FAR
+           else f"That reaches your farthest level, the {name} {_px_text(level)}" if away >= BOOK_NEAR
+           else "All your levels are closer than that")
+    return mid, _clip(val / 0.4), f"within {pct:.1f}% up and down: {_money(a)} waiting to sell, {_money(b)} to buy. {why}"
 
 
 def _brain_fills(coin):
@@ -3895,6 +3960,7 @@ def _trend_view(coin, base, tf, cs, seen):
     state, i = _down_start(cs)
     down = state == "down"
     base["count"][tf] = None if down else _down_count(cs)
+    base["under"][tf] = _under_count(cs)
     base["lit"][tf] = [] if state is None else _down_candles(cs)
     base["began"][tf] = cs[i]["t"] // 1000 + _TF_SEC[tf] if down else None
     base["old"][tf] = min((t for t in (seen, *(candles_old_since(coin, x) for x in {tf, "4h", "1d"})) if t), default=None)
@@ -3931,7 +3997,7 @@ async def compute_brain(session, coin):
     rest["action"] = tuple(act)
     rest["bounce"] = await _brain_bounce(session, coin)
     rest["sessions"] = await _brain_sessions(session, coin)
-    trend, odds, level, depth, by_tf = {}, {}, {}, None, {"count": {}, "lit": {}, "began": {}, "old": {}}
+    trend, odds, level, depth, by_tf = {}, {}, {}, None, {"count": {}, "under": {}, "lit": {}, "began": {}, "old": {}}
     vol, last = await _brain_vol(coin, d1), None
     if vol and vol[1] != "options":  # the day of the last option data
         chain = await load_chain(_opt_symbol(coin))
@@ -3970,14 +4036,12 @@ def _sessions_of(r):
     return r[21] if len(r) > 21 else None
 
 
-_past_memo = {}   # (coin, timeframe) -> (its newest candle, [when candles closed], [the trend reading then])
+_past_memo = {}   # (coin, timeframe) -> (its newest candle, [when candles closed], [candles under the average then])
 
 
 def _trend_past(coin, tf):
-    """The trend readings of BRAIN_MORE for rows saved before every timeframe was: worked out
-    from the finished candles, with the rule of _down_start. None for the others."""
-    if tf not in BRAIN_MORE:
-        return None
+    """How many candles were under the average at each close, for rows saved before that was saved:
+    worked out from the finished candles, with the rule of _down_start."""
     ent = _candles_cache.get((coin, tf))
     cs = closed_only(ent[1]) if ent else []
     if len(cs) < 101:
@@ -3990,20 +4054,28 @@ def _trend_past(coin, tf):
         for i in range(100, len(cs)):
             n += under[i] - under[i - 50]
             ends.append(cs[i]["t"] // 1000 + _TF_SEC[tf])
-            vals.append(1.0 if n >= _down_limit() else 0.0)
+            vals.append(n)
         memo = _past_memo[coin, tf] = (cs[-1]["t"], ends, vals)
     return memo[1:]
 
 
+def _row_under(r, tf, past=None):
+    """How many candles were under the average when a row was saved, None when it is unknown."""
+    if len(r) > 24:
+        return r[24][BRAIN_TFS.index(tf)]
+    ends, vals = past or ([], [])
+    i = bisect.bisect_right(ends, r[0]) - 1
+    return vals[i] if i >= 0 and r[0] - ends[i] <= _TF_SEC[tf] + CANDLES_LATE else None
+
+
 def _row_trend(r, tf, past=None):
-    """The trend reading of a saved row on one timeframe, None when it is unknown."""
+    """The trend of a saved row on one timeframe, 1 in a downtrend, else 0, None when it is unknown."""
     if tf not in BRAIN_MORE:
         return r[8] if tf == "1h" and len(r) > 8 else r[2]
     if len(r) > 23:
         return r[23][BRAIN_MORE.index(tf)]
-    ends, vals = past or ([], [])
-    i = bisect.bisect_right(ends, r[0]) - 1
-    return vals[i] if i >= 0 and r[0] - ends[i] <= _TF_SEC[tf] + CANDLES_LATE else None
+    n = _row_under(r, tf, past)
+    return None if n is None else float(n >= _down_limit())
 
 
 def _row_saved(r, tf, past=None):
@@ -4015,8 +4087,15 @@ def _row_saved(r, tf, past=None):
 
 
 def _row_readings(r, tf, past=None):
-    """The same as the Brain counts them now."""
+    """The same as the Brain counts them now, the trend as 1 or 0."""
     return [_turned(k, v) for k, v in zip(BRAIN_W, _row_saved(r, tf, past))]
+
+
+def _row_points(got, under):
+    """Points per tool from _row_readings. The trend's grow with the count; where that is unknown
+    they are all or nothing, as they were."""
+    part = _trend_part(under)
+    return [_brain_pts(k, part if k == "trend" and v is not None and part is not None and v < 0.6 else v) for k, v in zip(BRAIN_W, got)]
 
 
 def _brain_then(coin, tf, now):
@@ -4026,7 +4105,8 @@ def _brain_then(coin, tf, now):
     r = min(rows[max(0, i - 1):i + 1], key=lambda r: abs(r[0] - at), default=None)
     if r is None or abs(r[0] - at) > 5400:
         return None
-    pts = {k: _brain_pts(k, v) for k, v in zip(BRAIN_W, _row_readings(r, tf, _trend_past(coin, tf)))}
+    past = _trend_past(coin, tf)
+    pts = dict(zip(BRAIN_W, _row_points(_row_readings(r, tf, past), _row_under(r, tf, past))))
     return {"t": r[0], "px": r[7], "score": sum(v or 0 for v in pts.values()), "pts": pts}
 
 
@@ -4039,7 +4119,8 @@ def _brain_view(coin, base, tf):
     """The reading with the trend of one timeframe; everything else is shared."""
     if tf not in base["trend"]:
         raise RuntimeError(f"no {tf} trend")
-    got = {"trend": base["trend"][tf], **base["rest"]}
+    state, txt = base["trend"][tf]  # 1 in a downtrend, else 0; its points grow with the count
+    got = {"trend": (None if state is None else _trend_part(base["under"][tf]), txt), **base["rest"]}
     parts = [{"k": k, "v": None if v is None else round(v, 2), "max": BRAIN_W[k],
               "pts": _brain_pts(k, v) or 0, "txt": txt}
              for k, (v, txt) in got.items()]
@@ -4054,9 +4135,9 @@ def _brain_view(coin, base, tf):
             f = base["fresh"]
             p["fresh"], p["fresh_bad"] = f and {**f, "pts": round(f["v"] * p["max"])}, coin in _occ_bad
     score = sum(p["pts"] for p in parts)
-    setup = (got["trend"][0] or 0) >= 0.6
+    setup = (state or 0) >= 0.6
     return {"coin": coin, "tf": tf, "t": base["t"], "px": base["px"], "score": score, "label": _brain_label(score, setup),
-            "setup": setup, "parts": parts, "odds": base["odds"].get("4h") or base["odds"].get(tf),  # one goal for all timeframes
+            "setup": setup, "state": state, "under": base["under"].get(tf), "parts": parts, "odds": base["odds"].get("4h") or base["odds"].get(tf),  # one goal for all timeframes
             "began": base["began"].get(tf), "level": level and {**level, "tf": at}, "depth": base["depth"], "action": base["action"],
             "count": base["count"].get(tf), "lit": base["lit"].get(tf, []),
             "old": base["old"][tf],  # set when Hyperliquid stopped sending candles or prices
@@ -4310,7 +4391,7 @@ async def api_brain_points(request):
 
 async def _rows_of(request, coin, tf):
     """_brain_rows for a page: the candles for the older rows are loaded first."""
-    if tf in BRAIN_MORE and coin in BRAIN and (coin, tf) not in _candles_cache:
+    if coin in BRAIN and (coin, tf) not in _candles_cache:
         await get_candles(request.app["session"], coin, tf, live=False)
     return await asyncio.to_thread(_brain_rows, coin, tf)
 
@@ -4327,7 +4408,7 @@ def _brain_rows(coin, tf):
         if tf in BRAIN_MORE and _row_trend(r, tf, past) is None:
             continue
         got = _row_readings(r, tf, past)
-        pts = [_brain_pts(k, v) for k, v in zip(BRAIN_W, got)]
+        pts = _row_points(got, _row_under(r, tf, past))
         pain = r[20] if len(r) > 20 else None
         walls = None if pain is None or r[3] is None else round(r[3] - pain, 2)
         odds = (r[11:13] if tf == "1h" else r[9:11]) if len(r) > 12 else (None, None)
@@ -4640,26 +4721,27 @@ async def brain_loop(app):
                 more = {}
                 for tf in BRAIN_MORE:  # the history of every timeframe
                     try:
-                        more[tf] = (await brain_now(app["session"], coin, max_age=20, tf=tf))["parts"][0]
+                        more[tf] = await brain_now(app["session"], coin, max_age=20, tf=tf)
                     except Exception as e:
                         print("brain_loop error", coin, tf, type(e).__name__, e)
             except Exception as e:
                 print("brain_loop error", coin, type(e).__name__, e)
                 continue
             rows = list(BRAIN.get(coin, []))  # a copy: another thread may be reading
-            rows.append([r["t"], r["score"], *[_turned(p["k"], p["v"]) for p in r["parts"] if p["k"] not in ("action", "bounce", "sessions")], round(r["px"], 6),
-                         r1 and r1["parts"][0]["v"], *_saved_odds(r), *_saved_odds(r1), *r["action"],
+            rows.append([r["t"], r["score"], r["state"], *[_turned(p["k"], p["v"]) for p in r["parts"] if p["k"] not in ("trend", "action", "bounce", "sessions")], round(r["px"], 6),
+                         r1 and r1["state"], *_saved_odds(r), *_saved_odds(r1), *r["action"],
                          next(p["v"] for p in r["parts"] if p["k"] == "bounce"),
                          next((p["split"]["v"] for p in r["parts"] if p.get("split")), None),
                          next(p["v"] for p in r["parts"] if p["k"] == "sessions"),
                          next((p["fresh"]["v"] for p in r["parts"] if p.get("fresh")), None),
-                         [more[tf]["v"] if tf in more else None for tf in BRAIN_MORE]])
+                         [more[tf]["state"] if tf in more else None for tf in BRAIN_MORE],
+                         [v["under"] if v else None for v in (r, r1, *(more.get(tf) for tf in BRAIN_MORE))]])
             BRAIN[coin] = _brain_thin(rows, time.time())
             try:
                 await asyncio.to_thread(_brain_log_write, coin, r["t"], {
                     "why": {p["k"]: p["txt"] for p in r["parts"][1:]}
                     | {"pain": p["split"]["txt"] for p in r["parts"] if p.get("split")},
-                    "trend": {"4h": r["parts"][0]["txt"], "1h": r1 and r1["parts"][0]["txt"], **{tf: p["txt"] for tf, p in more.items()}},
+                    "trend": {"4h": r["parts"][0]["txt"], "1h": r1 and r1["parts"][0]["txt"], **{tf: v["parts"][0]["txt"] for tf, v in more.items()}},
                     "rules": BRAIN_RULES, "points": list(BRAIN_W.values()), "row": rows[-1]})
             except Exception as e:
                 print("brain log error", coin, type(e).__name__, e)
@@ -4674,7 +4756,8 @@ async def brain_loop(app):
 
 # ---------- 🎓 The Brain's memory for life ----------
 # One row per finished 4h candle of SPX and NDX, for ever: [time it closed, price, highest, lowest,
-# the old high to reach then, the reading of each tool in the order of BRAIN_W0 as saved (_life_v turns it), max pain, fresh walls]. The
+# the old high to reach then, the reading of each tool in the order of BRAIN_W0 as saved (_life_v turns it), max pain, fresh walls,
+# candles under the average]. The
 # readings are the Brain's first ones after the close, None when the app wasn't running.
 #
 # The learning asks the owner's question of these rows: does the old high come first, or a
@@ -4716,7 +4799,7 @@ def _life_rows(read, cs, since, now):
             break  # its reading is still to come
         out.append([end, r[7] if r else c["c"], c["h"], c["l"], r[10] if r and len(r) > 10 else None,
                     *(_row_saved(r, "4h") if r else [None] * len(BRAIN_W0)), r[20] if r and len(r) > 20 else None,
-                    r[22] if r and len(r) > 22 else None])
+                    r[22] if r and len(r) > 22 else None, _row_under(r, "4h") if r else None])
     return out
 
 
@@ -4843,7 +4926,8 @@ def _race_scorecard(rows):
 
     def value(r, k):
         if k == "brain":
-            return sum(_brain_pts(t, _turned(t, r[5 + n])) or 0 for n, t in enumerate(keys)) if any(v is not None for v in r[5:13]) else None
+            return sum(p or 0 for p in _row_points([_turned(t, r[5 + n]) for n, t in enumerate(keys)], r[15] if len(r) > 15 else None)) \
+                if any(v is not None for v in r[5:13]) else None
         if k in ("pain", "optwalls"):
             return None if r[13] is None or r[6] is None else r[13] if k == "pain" else r[6] - r[13]
         if k == "fresh":
